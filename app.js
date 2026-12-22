@@ -4,7 +4,7 @@
 
   var HISTORY_KEY = 'fizlokal_history_v1';
   var SETTINGS_KEY = 'fizlokal_settings_v1';
-  var DEFAULT_SETTINGS = { showProblemText: false, explanations: false, autoSolve: false };
+  var DEFAULT_SETTINGS = { explanations: false, autoSolve: false, theme: 'light' };
   var MAX_HISTORY = 25;
   var EXAMPLES = [
     'Автомобиль трогается с места и движется равноускоренно с ускорением 2 м/с². Какой путь он пройдёт за 5 с?',
@@ -101,9 +101,9 @@
       if (raw) {
         var obj = JSON.parse(raw);
         if (obj && typeof obj === 'object') {
-          out.showProblemText = !!obj.showProblemText;
           out.explanations = !!obj.explanations;
           out.autoSolve = !!obj.autoSolve;
+          out.theme = obj.theme === 'dark' ? 'dark' : 'light';
         }
       }
     } catch (err) { /* настройки по умолчанию */ }
@@ -115,39 +115,29 @@
   }
 
   function applyTextVisibility() {
-    if (!els.textField) return;
-    var hasPhoto = !!state.photo;
-    var show = !!(state.settings.showProblemText || state.textFieldManualOpen);
-    els.textField.hidden = !show;
-    if (els.toggleTextBtn) {
-      els.toggleTextBtn.hidden = !!state.settings.showProblemText;
-      els.toggleTextBtn.textContent = show
-        ? (hasPhoto ? 'Скрыть текст' : 'Скрыть ввод')
-        : (hasPhoto ? 'Показать текст' : 'Ввести текстом');
-    }
+    if (els.textField) els.textField.hidden = true;
+    if (els.toggleTextBtn) els.toggleTextBtn.hidden = true;
   }
 
-  function toggleTextField() {
-    if (state.settings.showProblemText) return;
-    state.textFieldManualOpen = !state.textFieldManualOpen;
-    applyTextVisibility();
-    if (state.textFieldManualOpen) {
-      try { els.problemText.focus(); } catch (err) { /* необязательно */ }
-    }
+  function applyTheme() {
+    var dark = state.settings.theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0b1220' : '#f7f9fc');
   }
 
   function syncSettingsUI() {
-    if (els.setShowText) els.setShowText.checked = !!state.settings.showProblemText;
     if (els.setAutoSolve) els.setAutoSolve.checked = !!state.settings.autoSolve;
     (els.detailRadios || []).forEach(function (r) { r.checked = (r.value === 'full') === !!state.settings.explanations; });
+    (els.themeRadios || []).forEach(function (r) { r.checked = r.value === (state.settings.theme === 'dark' ? 'dark' : 'light'); });
+    applyTheme();
     applyTextVisibility();
     updateModeHint();
   }
 
   function updateSetting(key, value) {
     if (!(key in DEFAULT_SETTINGS)) return;
-    state.settings[key] = !!value;
-    if (key === 'showProblemText') state.textFieldManualOpen = false;
+    state.settings[key] = key === 'theme' ? (value === 'dark' ? 'dark' : 'light') : !!value;
     saveSettings();
     syncSettingsUI();
     if (key === 'explanations' && state.currentResult && state.currentResult.kind === 'engine' &&
@@ -443,6 +433,7 @@
   }
 
   function updateTextCount() {
+    if (!els.textCount) return;
     var len = els.problemText.value.trim().length;
     els.textCount.textContent = len + ' ' + plural(len, 'символ', 'символа', 'символов');
   }
@@ -1455,10 +1446,7 @@
     if (state.ocrBusy) { toast('Дождитесь окончания распознавания текста.'); return; }
     var text = els.problemText.value.trim();
     if (!text) {
-      state.textFieldManualOpen = true;
-      applyTextVisibility();
-      toast('Введите условие текстом или прикрепите фото.');
-      try { els.problemText.focus(); } catch (err) { /* необязательно */ }
+      toast('Сфотографируйте условие или выберите фото.');
       return;
     }
     var mode = state.mode;
@@ -1539,6 +1527,7 @@
     if (els.setAutoSolve) els.setAutoSolve.addEventListener('change', function () { updateSetting('autoSolve', els.setAutoSolve.checked); });
     if (els.toggleTextBtn) els.toggleTextBtn.addEventListener('click', toggleTextField);
     (els.detailRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('explanations', r.value === 'full'); }); });
+    (els.themeRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('theme', r.value === 'dark' ? 'dark' : 'light'); }); });
 
     els.problemText.addEventListener('input', updateTextCount);
     els.problemText.addEventListener('keydown', function (event) {
@@ -1549,7 +1538,7 @@
     });
 
     if (els.exampleBtn) els.exampleBtn.addEventListener('click', applyExample);
-    els.clearTextBtn.addEventListener('click', function () {
+    if (els.clearTextBtn) els.clearTextBtn.addEventListener('click', function () {
       if (state.busy) { toast('Дождитесь окончания решения.'); return; }
       els.problemText.value = '';
       updateTextCount();
@@ -1659,9 +1648,7 @@
       ocrDone: $('ocrDone'), ocrError: $('ocrError'), rotatePhotoBtn: $('rotatePhotoBtn'),
       ocrAgainBtn: $('ocrAgainBtn'), removePhotoBtn: $('removePhotoBtn'), photoArea: $('photoArea'),
       problemText: $('problemText'), textCount: $('textCount'), clearTextBtn: $('clearTextBtn'),
-      textField: $('textField'), toggleTextBtn: $('toggleTextBtn'),
-      setShowText: $('setShowText'), setAutoSolve: $('setAutoSolve'),
-      detailRadios: $$('input[name="detailMode"]'),
+      setAutoSolve: $('setAutoSolve'), detailRadios: $$('input[name="detailMode"]'), themeRadios: $$('input[name="themeMode"]'),
       modeHint: $('modeHint'), solveBtn: $('solveBtn'), solveBtnLabel: $('solveBtnLabel'),
       modelMini: $('modelMini'), modelMiniDot: $('modelMiniDot'), modelMiniText: $('modelMiniText'),
       resultPanel: $('resultPanel'), resultMeta: $('resultMeta'), resultBody: $('resultBody'),

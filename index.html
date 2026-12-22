@@ -124,18 +124,7 @@
               </div>
             </div>
 
-            <button class="text-toggle" type="button" id="toggleTextBtn" hidden>Ввести текстом</button>
-
-            <div class="text-field" id="textField">
-              <div class="field-head">
-                <label class="field-label" for="problemText">Текст условия</label>
-                <span class="field-count" id="textCount">0 символов</span>
-              </div>
-              <textarea id="problemText" rows="5" spellcheck="true" autocomplete="off" placeholder="Например: Автомобиль трогается с места и движется равноускоренно с ускорением 2 м/с². Какой путь он пройдёт за 5 с?"></textarea>
-              <div class="text-tools">
-                <button class="link-btn" type="button" id="clearTextBtn">Очистить</button>
-              </div>
-            </div>
+            <textarea id="problemText" hidden aria-hidden="true" tabindex="-1"></textarea>
 
             <fieldset class="mode-group">
               <legend>Режим</legend>
@@ -231,13 +220,13 @@
             </div>
             <div class="setting-row">
               <div class="setting-copy">
-                <strong>Показывать текст задачи</strong>
-                <span>Показывать распознанный текст под фото.</span>
+                <strong>Тема</strong>
+                <span>Оформление приложения.</span>
               </div>
-              <label class="switch-control">
-                <input type="checkbox" id="setShowText" aria-label="Показывать текст задачи">
-                <span class="switch" aria-hidden="true"></span>
-              </label>
+              <div class="segmented detail-segmented" role="radiogroup" aria-label="Тема оформления">
+                <label class="seg-option"><input type="radio" name="themeMode" value="light" checked><span>Светлая</span></label>
+                <label class="seg-option"><input type="radio" name="themeMode" value="dark"><span>Тёмная</span></label>
+              </div>
             </div>
             <div class="setting-row">
               <div class="setting-copy">
