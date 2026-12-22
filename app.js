@@ -4,7 +4,7 @@
 
   var HISTORY_KEY = 'fizlokal_history_v1';
   var SETTINGS_KEY = 'fizlokal_settings_v1';
-  var DEFAULT_SETTINGS = { explanations: false, autoSolve: false, theme: 'light' };
+  var DEFAULT_SETTINGS = { explanations: false, autoSolve: false, theme: 'light', accent: 'blue', savePhotos: true, vibration: true };
   var MAX_HISTORY = 25;
   var EXAMPLES = [
     'Автомобиль трогается с места и движется равноускоренно с ускорением 2 м/с². Какой путь он пройдёт за 5 с?',
@@ -62,6 +62,57 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function genId() { return 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  var photoMem = {};
+  var photoDbPromise = null;
+  var PHOTO_DB = 'fizlokal_media';
+  var PHOTO_STORE = 'photos';
+  function openPhotoDb() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('no-idb'));
+    if (!photoDbPromise) photoDbPromise = new Promise(function (resolve, reject) {
+      var req = indexedDB.open(PHOTO_DB, 1);
+      req.onupgradeneeded = function () { var db = req.result; if (!db.objectStoreNames.contains(PHOTO_STORE)) db.createObjectStore(PHOTO_STORE); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return photoDbPromise;
+  }
+  function savePhotoData(id, dataUrl, name) {
+    if (!id || !dataUrl) return Promise.resolve();
+    photoMem[id] = { dataUrl: dataUrl, name: name || 'Фото условия' };
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(PHOTO_STORE, 'readwrite');
+        tx.objectStore(PHOTO_STORE).put({ dataUrl: dataUrl, name: name || 'Фото условия' }, id);
+        tx.oncomplete = function () { resolve(); }; tx.onerror = function () { reject(tx.error); };
+      });
+    }).catch(function () {});
+  }
+  function getPhotoData(id) {
+    if (!id) return Promise.resolve(null);
+    if (photoMem[id]) return Promise.resolve(photoMem[id]);
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(PHOTO_STORE, 'readonly'); var req = tx.objectStore(PHOTO_STORE).get(id);
+        req.onsuccess = function () { if (req.result) { photoMem[id] = req.result; resolve(req.result); } else resolve(null); };
+        req.onerror = function () { resolve(null); };
+      });
+    }).catch(function () { return null; });
+  }
+  function deletePhotoData(id) {
+    delete photoMem[id];
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve) { var tx = db.transaction(PHOTO_STORE, 'readwrite'); tx.objectStore(PHOTO_STORE).delete(id); tx.oncomplete = resolve; tx.onerror = resolve; });
+    }).catch(function () {});
+  }
+  function clearPhotoData() {
+    photoMem = {};
+    return openPhotoDb().then(function (db) {
+      return new Promise(function (resolve) { var tx = db.transaction(PHOTO_STORE, 'readwrite'); tx.objectStore(PHOTO_STORE).clear(); tx.oncomplete = resolve; tx.onerror = resolve; });
+    }).catch(function () {});
+  }
+  function vibrateOnResult() {
+    if (state.settings.vibration && navigator.vibrate) { try { navigator.vibrate(50); } catch (err) { /* не поддерживается */ } }
+  }
   function formatBytes(bytes) {
     var n = Number(bytes) || 0;
     if (n >= 1073741824) return (n / 1073741824).toFixed(2).replace('.', ',') + ' ГБ';
@@ -104,6 +155,9 @@
           out.explanations = !!obj.explanations;
           out.autoSolve = !!obj.autoSolve;
           out.theme = obj.theme === 'dark' ? 'dark' : 'light';
+          out.accent = obj.accent === 'black' ? 'black' : 'blue';
+          out.savePhotos = obj.savePhotos !== false;
+          out.vibration = obj.vibration !== false;
         }
       }
     } catch (err) { /* настройки по умолчанию */ }
@@ -122,14 +176,18 @@
   function applyTheme() {
     var dark = state.settings.theme === 'dark';
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-accent', state.settings.accent === 'black' ? 'black' : 'blue');
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#0b1220' : '#f7f9fc');
   }
 
   function syncSettingsUI() {
     if (els.setAutoSolve) els.setAutoSolve.checked = !!state.settings.autoSolve;
+    if (els.setSavePhotos) els.setSavePhotos.checked = !!state.settings.savePhotos;
+    if (els.setVibration) els.setVibration.checked = !!state.settings.vibration;
     (els.detailRadios || []).forEach(function (r) { r.checked = (r.value === 'full') === !!state.settings.explanations; });
     (els.themeRadios || []).forEach(function (r) { r.checked = r.value === (state.settings.theme === 'dark' ? 'dark' : 'light'); });
+    (els.accentRadios || []).forEach(function (r) { r.checked = r.value === (state.settings.accent === 'black' ? 'black' : 'blue'); });
     applyTheme();
     applyTextVisibility();
     updateModeHint();
@@ -137,12 +195,18 @@
 
   function updateSetting(key, value) {
     if (!(key in DEFAULT_SETTINGS)) return;
-    state.settings[key] = key === 'theme' ? (value === 'dark' ? 'dark' : 'light') : !!value;
+    if (key === 'theme') state.settings.theme = value === 'dark' ? 'dark' : 'light';
+    else if (key === 'accent') state.settings.accent = value === 'black' ? 'black' : 'blue';
+    else state.settings[key] = !!value;
     saveSettings();
     syncSettingsUI();
-    if (key === 'explanations' && state.currentResult && state.currentResult.kind === 'engine' &&
-        state.currentResult.engineResult && state.currentResult.engineResult.ok && !state.busy) {
-      presentEngineResult(state.currentResult.engineResult, { problemText: state.currentResult.problemText || '', save: false });
+    if (key === 'explanations' && state.currentResult && !state.busy) {
+      var cur = state.currentResult;
+      if (cur.kind === 'engine' && cur.engineResult && cur.engineResult.ok) {
+        presentEngineResult(cur.engineResult, { problemText: cur.problemText || '', save: false });
+      } else if (cur.kind === 'multi-engine' && cur.multiResults) {
+        presentMultiEngineResult(cur.multiResults, { problemText: cur.problemText || '', save: false, allowAI: cur.allowAI, fromHistory: !!cur.fromHistory, historyDate: cur.historyDate });
+      }
     }
   }
 
@@ -664,7 +728,7 @@
     state.timerId = setInterval(tick, 200);
   }
 
-  function renderThinking(stage, modelName) {
+  function renderThinking(stage, modelName, multi) {
     var name = escapeHtml(modelName || 'Локальная модель');
     if (stage === 'loading-model') {
       setResultMeta('подключаю модель');
@@ -688,7 +752,7 @@
       '<div class="thinking">',
       '  <div class="thinking-head"><div>',
       '    <span class="badge ai"><span class="badge-dot"></span>Нейросеть · локально</span>',
-      '    <h2>Решаю задачу…</h2>',
+      '    <h2>' + (multi ? 'Решаю задачи…' : 'Решаю задачу…') + '</h2>',
       '    <p class="thinking-model">' + name + ' · работает на этом устройстве</p>',
       '  </div></div>',
       '  <div class="thinking-stream is-empty" id="thinkingStream">',
@@ -741,12 +805,34 @@
   }
 
   /* ── Результат: точный расчёт по формулам ──────────────────── */
-  function presentEngineResult(engine, opts) {
-    opts = opts || {};
-    if (!engine || !engine.ok) { presentEngineFailure(opts.problemText || '', engine); return; }
-    var problemText = opts.problemText || els.problemText.value.trim();
-    var fromHistory = !!opts.fromHistory;
-    var detailed = !!(state.settings && state.settings.explanations);
+  function splitTasks(text) {
+    var src = String(text || '').replace(/\r\n?/g, '\n').trim();
+    if (!src) return [];
+    function scan(re) {
+      var marks = [], expected = 1, m;
+      re.lastIndex = 0;
+      while ((m = re.exec(src))) {
+        var num = parseInt(m[1], 10);
+        if (num === expected) {
+          marks.push({ num: num, start: m.index, contentStart: m.index + m[0].length });
+          expected++;
+        }
+      }
+      return marks;
+    }
+    var marks = scan(/(?:^|[\n\r]|\s)(?:Задача\s*)?(?:№\s*)?(\d{1,2})\s*[.)]\s+/g);
+    if (marks.length < 2) marks = scan(/(?:^|\n)\s*Задача\s*(\d{1,2})\s*[.:]?\s*\n+/g);
+    if (marks.length < 2) return [{ num: 0, text: src }];
+    var tasks = [];
+    for (var i = 0; i < marks.length; i++) {
+      var end = (i + 1 < marks.length) ? marks[i + 1].start : src.length;
+      var content = src.slice(marks[i].contentStart, end).trim();
+      if (content) tasks.push({ num: marks[i].num, text: content });
+    }
+    return tasks.length >= 2 ? tasks : [{ num: 0, text: src }];
+  }
+
+  function buildEngineSolutionHtml(engine, detailed) {
     var answerText = engineAnswerText(engine) || '—';
     var given = Array.isArray(engine.given) ? engine.given : [];
     var find = Array.isArray(engine.find) ? engine.find : [];
@@ -775,19 +861,40 @@
       ].filter(Boolean).join('\n');
     }).join('\n');
     if (!stepsHtml && formulas.length) {
-      stepsHtml = '<div class="steps">' + formulas.map(function (f) {
-        return '<div class="formula-band">' + escapeHtml(engineFormulaText(f)) + '</div>';
-      }).join('') + '</div>';
+      stepsHtml = formulas.map(function (f) { return '<div class="formula-band">' + escapeHtml(engineFormulaText(f)) + '</div>'; }).join('');
     }
     if (!stepsHtml) stepsHtml = '<p class="data-empty">Формула и подстановка не указаны.</p>';
 
     var formulaList = [];
     steps.forEach(function (s) { var f = engineStepFormula(s); if (f) formulaList.push(f); });
-    if (!formulaList.length) {
-      formulas.forEach(function (f) { var t = engineFormulaText(f); if (t) formulaList.push(t); });
-    }
-
+    if (!formulaList.length) formulas.forEach(function (f) { var t = engineFormulaText(f); if (t) formulaList.push(t); });
     var notesHtml = notes.length ? '<ul class="result-notes">' + notes.map(function (n) { return '<li>' + escapeHtml(n) + '</li>'; }).join('') + '</ul>' : '';
+
+    var out = [];
+    out.push('<div class="given-box">');
+    out.push('  <div class="given-col"><h3>Дано</h3><ul class="data-list">' + givenHtml + '</ul></div>');
+    out.push('  <div class="given-col"><h3>Найти</h3><ul class="data-list">' + findHtml + '</ul></div>');
+    out.push('</div>');
+    if (detailed) {
+      out.push('<div class="solution-section"><h3>Решение</h3><div class="steps">' + stepsHtml + '</div></div>');
+    } else {
+      var shortHtml = formulaList.length
+        ? formulaList.map(function (f) { return '<div class="formula-band">' + escapeHtml(f) + '</div>'; }).join('\n')
+        : '<p class="step-text">' + escapeHtml(answerText) + '</p>';
+      out.push('<div class="solution-section"><h3>Решение</h3><div class="steps steps-short">' + shortHtml + '</div></div>');
+    }
+    out.push('<div class="answer-block"><span class="answer-kicker">Ответ</span><p class="answer-value">' + escapeHtml(answerText) + '</p></div>');
+    if (detailed && notesHtml) out.push(notesHtml);
+    return out.join('\n');
+  }
+
+  function presentEngineResult(engine, opts) {
+    opts = opts || {};
+    if (!engine || !engine.ok) { presentEngineFailure(opts.problemText || '', engine); return; }
+    var problemText = opts.problemText || els.problemText.value.trim();
+    var fromHistory = !!opts.fromHistory;
+    var detailed = !!(state.settings && state.settings.explanations);
+    var answerText = engineAnswerText(engine) || '—';
     var meta = fromHistory
       ? (opts.historyDate ? formatDate(opts.historyDate) : 'из истории')
       : (opts.elapsedMs ? 'по формулам · ' + formatDuration(opts.elapsedMs) : 'по формулам');
@@ -797,24 +904,11 @@
       '<div class="result-head">',
       '  <div><span class="result-topic">' + escapeHtml(engine.topic || 'Физика') + '</span><h2>' + escapeHtml(engine.title || 'Решение задачи') + '</h2></div>',
       '  <span class="badge engine"><span class="badge-dot"></span>По формулам</span>',
-      '</div>'
+      '</div>',
+      buildEngineSolutionHtml(engine, detailed),
+      '<div class="result-actions">',
+      '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>'
     ];
-    if (detailed) {
-      blocks.push('<div class="given-box">');
-      blocks.push('  <div class="given-col"><h3>Дано</h3><ul class="data-list">' + givenHtml + '</ul></div>');
-      blocks.push('  <div class="given-col"><h3>Найти</h3><ul class="data-list">' + findHtml + '</ul></div>');
-      blocks.push('</div>');
-      blocks.push('<div class="solution-section"><h3>Решение</h3><div class="steps">' + stepsHtml + '</div></div>');
-    } else {
-      var shortHtml = formulaList.length
-        ? formulaList.map(function (f) { return '<div class="formula-band">' + escapeHtml(f) + '</div>'; }).join('\n')
-        : '<p class="step-text">' + escapeHtml(answerText) + '</p>';
-      blocks.push('<div class="solution-section"><h3>Формулы и расчёт</h3><div class="steps steps-short">' + shortHtml + '</div></div>');
-    }
-    blocks.push('<div class="answer-block"><span class="answer-kicker">Ответ</span><p class="answer-value">' + escapeHtml(answerText) + '</p></div>');
-    if (detailed && notesHtml) blocks.push(notesHtml);
-    blocks.push('<div class="result-actions">');
-    blocks.push('  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>');
     if (detailed) {
       blocks.push('  <button class="btn primary small" type="button" data-result-action="explain-ai">Объяснить нейросетью</button>');
       blocks.push('  <button class="btn ghost small" type="button" data-result-action="toggle-detail">Кратко</button>');
@@ -824,9 +918,7 @@
     blocks.push('</div>');
     els.resultBody.innerHTML = blocks.join('\n');
 
-    var copyText = detailed ? plainEngineSolution(engine) : (formulaList.join('\n') + '\n\nОтвет: ' + answerText).trim();
-    state.currentResult = { kind: 'engine', problemText: problemText, engineResult: engine, copyText: copyText, answerText: answerText };
-
+    state.currentResult = { kind: 'engine', problemText: problemText, engineResult: engine, copyText: plainEngineSolution(engine, detailed), answerText: answerText, multi: false };
     if (!fromHistory && opts.save !== false) {
       var entry = {
         id: genId(), createdAt: Date.now(), source: 'engine',
@@ -834,7 +926,79 @@
         problemText: problemText, answerText: answerText,
         engineResult: safeClone(engine), resultText: null, modelName: null
       };
-      addHistory(entry);
+      addHistory(entry, state.photo ? { dataUrl: state.photo.preview, name: state.photo.name } : null);
+      vibrateOnResult();
+    }
+  }
+
+  function presentMultiEngineResult(taskResults, opts) {
+    opts = opts || {};
+    var detailed = !!(state.settings && state.settings.explanations);
+    var problemText = opts.problemText || els.problemText.value.trim();
+    var fromHistory = !!opts.fromHistory;
+    var solvedCount = 0, answerSummaries = [], copyLines = [];
+    var tasksHtml = taskResults.map(function (item, idx) {
+      var num = item.num || (idx + 1);
+      var eng = item.engine;
+      var ok = !!(eng && eng.ok);
+      if (ok) {
+        solvedCount++;
+        answerSummaries.push('№' + num + ': ' + (engineAnswerText(eng) || '—'));
+        copyLines.push('Задача ' + num + '\n' + plainEngineSolution(eng, detailed));
+      }
+      var inner;
+      if (ok) {
+        inner = '<h3 class="task-title">' + escapeHtml(eng.title || 'Решение') + '</h3>' + buildEngineSolutionHtml(eng, detailed);
+      } else {
+        var reason = (eng && eng.reason) ? String(eng.reason) : 'Не удалось решить по формулам.';
+        inner = '<p class="task-unsolved">' + escapeHtml(reason) + ' Нужна нейросеть или уточнение условия.</p>';
+      }
+      return [
+        '<section class="multi-task' + (ok ? '' : ' is-unsolved') + '" data-task-num="' + num + '">',
+        '  <div class="task-head"><span class="task-number">Задача ' + num + '</span>' + (ok ? '<span class="badge engine"><span class="badge-dot"></span>По формулам</span>' : '<span class="badge warn">Нужна нейросеть</span>') + '</div>',
+        inner,
+        '</section>'
+      ].join('\n');
+    }).join('\n');
+    var allOk = solvedCount === taskResults.length;
+    var allowAI = !allOk && opts.allowAI !== false;
+    var hint = allOk ? '' : '<p class="multi-hint">' + (allowAI ? 'Не все задачи решаются формулами. Нейросеть решит карточку целиком.' : 'Не все задачи решаются формулами. Переключитесь на режим «Авто» или «Нейросеть».') + '</p>';
+    var actions = ['<div class="result-actions">', '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>'];
+    if (allOk) {
+      actions.push('  <button class="btn ghost small" type="button" data-result-action="toggle-detail">' + (detailed ? 'Кратко' : 'С объяснениями') + '</button>');
+    }
+    if (allowAI) {
+      actions.push('  <button class="btn primary small" type="button" data-result-action="load-and-solve">Решить все нейросетью</button>');
+      actions.push('  <button class="btn ghost small" type="button" data-result-action="open-model">Модели</button>');
+    }
+    actions.push('</div>');
+    setResultMeta(fromHistory ? (opts.historyDate ? formatDate(opts.historyDate) : 'из истории') : 'по формулам · ' + taskResults.length + ' ' + plural(taskResults.length, 'задача', 'задачи', 'задач'));
+    els.resultBody.innerHTML = [
+      '<div class="result-head">',
+      '  <div><span class="result-topic">Карточка · ' + taskResults.length + ' ' + plural(taskResults.length, 'задача', 'задачи', 'задач') + '</span><h2>Решение задач</h2></div>',
+      '  <span class="badge engine"><span class="badge-dot"></span>По формулам</span>',
+      '</div>',
+      '<div class="multi-tasks">' + tasksHtml + '</div>',
+      hint,
+      actions.join('\n')
+    ].join('\n');
+
+    state.currentResult = {
+      kind: 'multi-engine', problemText: problemText, multi: true, multiResults: taskResults,
+      copyText: copyLines.join('\n\n').trim(), allowAI: allowAI, fromHistory: fromHistory, historyDate: opts.historyDate || null
+    };
+    if (!fromHistory && opts.save !== false) {
+      var summary = allOk ? answerSummaries.join('; ') : ('Решено ' + solvedCount + ' из ' + taskResults.length);
+      if (summary.length > 220) summary = summary.slice(0, 217) + '…';
+      var entry = {
+        id: genId(), createdAt: Date.now(), source: 'engine',
+        title: 'Карточка · ' + taskResults.length + ' ' + plural(taskResults.length, 'задача', 'задачи', 'задач'),
+        topic: 'Несколько задач', problemText: problemText, answerText: summary,
+        engineResult: null, multiResults: taskResults.map(function (it) { return { num: it.num, engine: safeClone(it.engine) }; }),
+        resultText: null, modelName: null
+      };
+      addHistory(entry, state.photo ? { dataUrl: state.photo.preview, name: state.photo.name } : null);
+      vibrateOnResult();
     }
   }
 
@@ -847,6 +1011,8 @@
     opts = opts || {};
     var fromHistory = !!opts.fromHistory;
     var brief = opts.brief !== undefined ? !!opts.brief : !(state.settings && state.settings.explanations);
+    var multi = !!opts.multi;
+    var taskCount = Number(opts.taskCount) || 0;
     var problemText = opts.problemText || els.problemText.value.trim();
     var engineResult = opts.engineResult && opts.engineResult.ok ? opts.engineResult : null;
     var modelName = opts.modelName || getAI().loadedName || aiModelName() || 'Qwen3';
@@ -856,10 +1022,11 @@
       : 'нейросеть · ' + formatDuration(opts.elapsedMs || 0);
 
     setResultMeta(meta);
-    var title = aborted ? 'Частичное решение' : (brief ? 'Кратко' : 'Подробное решение');
+    var title = aborted ? 'Частичное решение' : (multi ? 'Решение задач' : (brief ? 'Кратко' : 'Подробное решение'));
+    var topic = multi ? ('Карточка · ' + taskCount + ' ' + plural(taskCount, 'задача', 'задачи', 'задач')) : 'Ответ нейросети';
     els.resultBody.innerHTML = [
       '<div class="result-head">',
-      '  <div><span class="result-topic">' + (aborted ? 'Ответ нейросети · остановлено' : 'Ответ нейросети') + '</span><h2>' + title + '</h2></div>',
+      '  <div><span class="result-topic">' + (aborted ? topic + ' · остановлено' : topic) + '</span><h2>' + title + '</h2></div>',
       '  <span class="badge ai"><span class="badge-dot"></span>Нейросеть · локально</span>',
       '</div>',
       '<div class="llm-result">' + renderMarkdown(finalText) + '</div>',
@@ -872,26 +1039,27 @@
       '<div class="result-actions">',
       '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>',
       '  <button class="btn ghost small" type="button" data-result-action="retry-ai">Решить ещё раз</button>',
-      engineResult ? '  <button class="btn ghost small" type="button" data-result-action="show-engine">Сверить с формулами</button>' : '',
+      engineResult ? '  <button class="btn ghost small" type="button" data-result-action="show-engine">Показать по формулам</button>' : '',
       '</div>'
     ].filter(Boolean).join('\n');
 
-    var answerSummary = extractLLMAnswer(finalText) || 'См. решение';
+    var answerSummary = multi ? ('Задач: ' + (taskCount || 'несколько') + ' · ответы в решении') : (extractLLMAnswer(finalText) || 'См. решение');
     state.currentResult = {
       kind: 'ai', problemText: problemText, engineResult: engineResult, copyText: finalText,
-      answerText: answerSummary, modelName: modelName, aborted: aborted, brief: brief
+      answerText: answerSummary, modelName: modelName, aborted: aborted, brief: brief, multi: multi, taskCount: taskCount
     };
 
     if (!fromHistory && opts.save !== false) {
       var entry = {
         id: genId(), createdAt: Date.now(), source: 'ai',
-        title: engineResult ? (engineResult.title || 'Задача по физике') : 'Решение нейросетью',
-        topic: engineResult ? (engineResult.topic || 'Физика') : 'Физика',
+        title: multi ? ('Карточка · ' + (taskCount || 'несколько') + ' задач') : (engineResult ? (engineResult.title || 'Задача по физике') : 'Решение нейросетью'),
+        topic: multi ? 'Несколько задач' : (engineResult ? (engineResult.topic || 'Физика') : 'Физика'),
         problemText: problemText, answerText: answerSummary,
         resultText: finalText, engineResult: engineResult ? safeClone(engineResult) : null,
-        modelName: modelName, aborted: aborted, brief: brief
+        modelName: modelName, aborted: aborted, brief: brief, multi: multi, taskCount: taskCount
       };
-      addHistory(entry);
+      addHistory(entry, state.photo ? { dataUrl: state.photo.preview, name: state.photo.name } : null);
+      vibrateOnResult();
     }
   }
 
@@ -899,6 +1067,7 @@
   function presentModelNeeded(problemText, engineResult, opts) {
     opts = opts || {};
     var engine = engineResult && engineResult.ok ? engineResult : null;
+    var multi = !!opts.multi;
     var ai = getAI();
     var runtime = ai.runtime || 'idle';
     var cachedSelected = !!(ai.cached && ai.selectedId && ai.cached[ai.selectedId]);
@@ -910,7 +1079,7 @@
       title = 'Нужна модель';
       if (runtime === 'loading') {
         body = 'Модель ещё загружается. Попробуйте через минуту.';
-        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
+        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модели»</button>');
       } else if (cachedSelected && runtime === 'idle') {
         body = 'Модель ' + selectedName + ' уже на устройстве. Подключите её, чтобы получить объяснение.';
         buttons.push('<button class="btn primary" type="button" data-result-action="explain-ai">Подключить и объяснить</button>');
@@ -919,26 +1088,34 @@
         buttons.push('<button class="btn primary" type="button" data-result-action="explain-ai">Объяснить нейросетью</button>');
       } else {
         body = 'Скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' один раз — потом она работает без интернета.';
-        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
+        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модели»</button>');
       }
       buttons.push('<button class="btn ghost" type="button" data-result-action="show-engine">Оставить по формулам</button>');
     } else {
-      title = 'Нужна нейросеть';
-      if (opts.error) body = opts.error;
-      else if (runtime === 'loading') {
+      title = multi ? 'Нужна нейросеть для карточки' : 'Нужна нейросеть';
+      if (opts.error) {
+        body = opts.error;
+      } else if (runtime === 'loading') {
         body = 'Модель ещё загружается. Попробуйте через минуту.';
-        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       } else if (runtime === 'error' && ai.error) {
         body = 'Модель не подключена: ' + ai.error;
-        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
-        if (cachedSelected) buttons.push('<button class="btn ghost" type="button" data-result-action="load-and-solve">Попробовать снова</button>');
+      } else if (multi) {
+        body = cachedSelected && runtime === 'idle'
+          ? 'В карточке несколько задач. Модель уже на устройстве — подключите её и повторите.'
+          : 'В карточке несколько задач. Скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' — она решит все по порядку.';
       } else if (cachedSelected && runtime === 'idle') {
         body = 'Модель ' + selectedName + ' уже на устройстве. Подключите её и повторите.';
-        buttons.push('<button class="btn primary" type="button" data-result-action="load-and-solve">Подключить и решить</button>');
-        buttons.push('<button class="btn ghost" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       } else {
         body = 'Скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' один раз — потом она работает без интернета.';
-        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Перейти к модели</button>');
+      }
+      if (runtime === 'error' && ai.error) {
+        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модели»</button>');
+        if (cachedSelected) buttons.push('<button class="btn ghost" type="button" data-result-action="load-and-solve">Попробовать снова</button>');
+      } else if (cachedSelected && runtime === 'idle') {
+        buttons.push('<button class="btn primary" type="button" data-result-action="load-and-solve">Подключить и решить</button>');
+        buttons.push('<button class="btn ghost" type="button" data-result-action="open-model">Открыть «Модели»</button>');
+      } else {
+        buttons.push('<button class="btn primary" type="button" data-result-action="open-model">' + (runtime === 'loading' ? 'Открыть «Модели»' : 'Перейти к моделям') + '</button>');
       }
     }
 
@@ -957,7 +1134,7 @@
       '</div>'
     ].join('\n');
 
-    state.currentResult = { kind: 'need-model', problemText: problemText, engineResult: engine };
+    state.currentResult = { kind: 'need-model', problemText: problemText, engineResult: engine, multi: multi };
   }
 
   function presentEngineFailure(text, engine) {
@@ -1251,9 +1428,16 @@
     }
   }
 
-  function addHistory(entry) {
+  function addHistory(entry, photo) {
+    if (photo && photo.dataUrl && state.settings.savePhotos) {
+      entry.hasPhoto = true; entry.photoName = photo.name || 'Фото условия';
+      savePhotoData(entry.id, photo.dataUrl, entry.photoName);
+    } else { entry.hasPhoto = false; }
     state.history.unshift(entry);
-    if (state.history.length > MAX_HISTORY) state.history.length = MAX_HISTORY;
+    if (state.history.length > MAX_HISTORY) {
+      var removed = state.history.splice(MAX_HISTORY);
+      removed.forEach(function (it) { if (it.hasPhoto) deletePhotoData(it.id); });
+    }
     persistHistory();
     updateHistoryBadge();
     if (state.view === 'history') renderHistory();
@@ -1289,7 +1473,7 @@
       return [
         '<article class="history-card" data-history-id="' + escapeHtml(it.id) + '">',
         '  <div class="history-main">',
-        '    <div class="history-meta">' + badge + '<span class="history-date">' + escapeHtml(formatDate(it.createdAt)) + '</span></div>',
+        '    <div class="history-meta">' + badge + (it.hasPhoto ? '<span class="badge photo-badge">С фото</span>' : '') + '<span class="history-date">' + escapeHtml(formatDate(it.createdAt)) + '</span></div>',
         '    <h3>' + escapeHtml(title) + '</h3>',
         answer,
         '    <p class="history-snippet">' + escapeHtml(it.problemText) + '</p>',
@@ -1303,30 +1487,63 @@
     }).join('\n');
   }
 
-  function openHistoryEntry(id) {
+  function attachPhotoToResult(photo, entryId) {
+    if (!photo || !photo.dataUrl) return;
+    if (state.currentResult) { state.currentResult.photoData = photo.dataUrl; state.currentResult.photoName = photo.name || 'Фото условия'; state.currentResult.historyId = entryId; }
+    var head = els.resultBody.querySelector('.result-head');
+    if (!head || els.resultBody.querySelector('.history-photo')) return;
+    head.insertAdjacentHTML('afterend',
+      '<div class="history-photo">' +
+      '<button class="history-photo-preview" type="button" data-result-action="view-photo" aria-label="Открыть фото условия"><img src="' + photo.dataUrl + '" alt="Фото условия"></button>' +
+      '<div class="history-photo-actions"><span class="history-photo-label">Фото условия</span><div class="history-photo-btns">' +
+      '<button class="btn ghost small" type="button" data-result-action="view-photo">Посмотреть</button>' +
+      '<button class="btn ghost small" type="button" data-result-action="download-photo">Скачать</button>' +
+      '</div></div></div>');
+  }
+
+  function openPhotoModal(dataUrl) {
+    if (!dataUrl || !els.photoModal) { toast('Фото не найдено'); return; }
+    els.photoModalImg.src = dataUrl;
+    els.photoModal.hidden = false;
+    document.body.classList.add('modal-open');
+  }
+  function closePhotoModal() {
+    if (!els.photoModal) return;
+    els.photoModal.hidden = true;
+    document.body.classList.remove('modal-open');
+  }
+  function downloadPhotoData(dataUrl) {
+    if (!dataUrl) { toast('Фото не найдено'); return; }
+    var a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = 'fizlokal-uslovie-' + Date.now() + '.jpg';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    toast('Фото скачивается…');
+  }
+
+  async function openHistoryEntry(id) {
     if (state.busy) { toast('Дождитесь окончания решения или остановите его.'); return; }
     var entry = null;
-    for (var i = 0; i < state.history.length; i++) {
-      if (state.history[i].id === id) { entry = state.history[i]; break; }
-    }
+    for (var i = 0; i < state.history.length; i++) { if (state.history[i].id === id) { entry = state.history[i]; break; } }
     if (!entry) { toast('Запись не найдена'); return; }
+    state.historyOpenSeq = (state.historyOpenSeq || 0) + 1;
+    var seq = state.historyOpenSeq;
     els.problemText.value = entry.problemText || '';
     updateTextCount();
     switchView('solve');
-    if (entry.source === 'engine' && entry.engineResult) {
+    if (entry.multiResults && entry.multiResults.length) {
+      presentMultiEngineResult(entry.multiResults, { fromHistory: true, problemText: entry.problemText, historyDate: entry.createdAt });
+    } else if (entry.source === 'engine' && entry.engineResult) {
       presentEngineResult(entry.engineResult, { fromHistory: true, problemText: entry.problemText, historyDate: entry.createdAt });
     } else if (entry.source === 'ai' && entry.resultText) {
-      presentLLMResult(entry.resultText, {
-        fromHistory: true, problemText: entry.problemText, savedAt: entry.createdAt,
-        modelName: entry.modelName || 'Qwen3', aborted: !!entry.aborted,
-        brief: entry.brief !== undefined ? !!entry.brief : undefined,
-        engineResult: entry.engineResult || null
-      });
-    } else {
-      toast('В этой записи нет сохранённого решения');
-      return;
-    }
+      presentLLMResult(entry.resultText, { fromHistory: true, problemText: entry.problemText, savedAt: entry.createdAt, modelName: entry.modelName || 'Qwen3', aborted: !!entry.aborted, brief: entry.brief !== undefined ? !!entry.brief : undefined, multi: !!entry.multi, taskCount: entry.taskCount || 0, engineResult: entry.engineResult || null });
+    } else { toast('В этой записи нет сохранённого решения'); return; }
     scrollResultIntoView();
+    if (entry.hasPhoto) {
+      var photo = await getPhotoData(id);
+      if (seq !== state.historyOpenSeq) return;
+      if (photo) attachPhotoToResult(photo, id); else toast('Фото из этой записи не найдено');
+    }
   }
 
   function handleHistoryClick(event) {
@@ -1338,7 +1555,9 @@
       var action = actionBtn.getAttribute('data-history-action');
       if (action === 'open') { openHistoryEntry(id); return; }
       if (action === 'delete') {
-        state.history = state.history.filter(function (it) { return it.id !== id; });
+        var removed = null;
+        state.history = state.history.filter(function (it) { if (it.id === id) { removed = it; return false; } return true; });
+        if (removed && removed.hasPhoto) deletePhotoData(id);
         persistHistory();
         updateHistoryBadge();
         renderHistory();
@@ -1357,7 +1576,9 @@
     }
   }
 
-  async function startAISolve(text, engineResult) {
+  async function startAISolve(text, engineResult, opts) {
+    opts = opts || {};
+    var multi = !!opts.multi;
     if (state.busy) return;
     engineResult = engineResult && engineResult.ok ? engineResult : null;
     var ai = getAI();
@@ -1367,7 +1588,7 @@
       var runtime = ai.runtime || 'idle';
       var cachedSelected = !!(ai.cached && ai.selectedId && ai.cached[ai.selectedId]);
       if (runtime === 'loading' || !(runtime === 'idle' && cachedSelected)) {
-        presentModelNeeded(text, engineResult);
+        presentModelNeeded(text, engineResult, { multi: multi });
         return;
       }
     }
@@ -1375,8 +1596,8 @@
     var seq = ++state.solveSeq;
     var started = performance.now();
     setBusy(true, !canNow ? false : true, canNow ? 'Нейросеть решает…' : 'Подключаю модель…');
-    state.currentResult = { kind: 'thinking', problemText: text, engineResult: engineResult };
-    renderThinking(canNow ? 'generating' : 'loading-model', ai.loadedName || aiModelName(ai));
+    state.currentResult = { kind: 'thinking', problemText: text, engineResult: engineResult, multi: multi };
+    renderThinking(canNow ? 'generating' : 'loading-model', ai.loadedName || aiModelName(ai), multi);
     scrollResultIntoView();
 
     if (!canNow) {
@@ -1386,12 +1607,12 @@
         if (seq !== state.solveSeq) return;
         stopThinkingTimer();
         setBusy(false, false);
-        presentModelNeeded(text, engineResult, { error: (err && err.userMessage) || 'Не удалось подключить модель.' });
+        presentModelNeeded(text, engineResult, { multi: multi, error: (err && err.userMessage) || 'Не удалось подключить модель.' });
         return;
       }
       if (seq !== state.solveSeq) return;
       var after = getAI();
-      renderThinking('generating', after.loadedName || aiModelName(after));
+      renderThinking('generating', after.loadedName || aiModelName(after), multi);
       setBusy(true, true, 'Нейросеть решает…');
     }
 
@@ -1404,7 +1625,8 @@
       var res = await LocalAI.generate(text, {
         reference: reference,
         brief: brief,
-        maxTokens: 700,
+        multi: multi,
+        maxTokens: multi ? 1300 : 700,
         onToken: function (piece) {
           if (seq !== state.solveSeq) return;
           raw += piece;
@@ -1428,6 +1650,8 @@
         elapsedMs: elapsedMs,
         modelName: getAI().loadedName || aiModelName(),
         brief: brief,
+        multi: multi,
+        taskCount: opts.taskCount || 0,
         save: !(res && res.aborted && finalText.length < 30)
       });
     } catch (err) {
@@ -1450,24 +1674,47 @@
       return;
     }
     var mode = state.mode;
+    var parts = splitTasks(text);
+    var multi = parts.length > 1;
+    var tasks = multi ? parts : [{ num: 0, text: text }];
     var t0 = performance.now();
-    var engine = runEngine(text);
+    var engineResults = tasks.map(function (t) { return runEngine(t.text); });
     var engineMs = performance.now() - t0;
 
     if (mode === 'engine') {
-      if (engine && engine.ok) presentEngineResult(engine, { problemText: text, save: true, elapsedMs: engineMs });
-      else presentEngineFailure(text, engine);
+      if (!multi) {
+        if (engineResults[0] && engineResults[0].ok) presentEngineResult(engineResults[0], { problemText: text, save: true, elapsedMs: engineMs });
+        else presentEngineFailure(text, engineResults[0]);
+      } else {
+        presentMultiEngineResult(tasks.map(function (t, i) { return { num: t.num, engine: engineResults[i] }; }), { problemText: text, save: true, elapsedMs: engineMs, allowAI: false });
+      }
       return;
     }
     if (mode === 'ai') {
-      startAISolve(text, null);
+      startAISolve(text, null, { multi: multi, taskCount: tasks.length });
       return;
     }
-    if (engine && engine.ok) {
-      presentEngineResult(engine, { problemText: text, save: true, elapsedMs: engineMs });
+    if (!multi) {
+      if (engineResults[0] && engineResults[0].ok) {
+        presentEngineResult(engineResults[0], { problemText: text, save: true, elapsedMs: engineMs });
+      } else {
+        startAISolve(text, null, { multi: false });
+      }
       return;
     }
-    startAISolve(text, null);
+    var allOk = engineResults.every(function (r) { return r && r.ok; });
+    if (allOk) {
+      presentMultiEngineResult(tasks.map(function (t, i) { return { num: t.num, engine: engineResults[i] }; }), { problemText: text, save: true, elapsedMs: engineMs, allowAI: false });
+      return;
+    }
+    var ai = getAI();
+    var canNow = !!(window.LocalAI && typeof LocalAI.canSolveNow === 'function' && LocalAI.canSolveNow());
+    var cachedSelected = !!(ai.cached && ai.selectedId && ai.cached[ai.selectedId]);
+    if (canNow || ((ai.runtime || 'idle') === 'idle' && cachedSelected)) {
+      startAISolve(text, null, { multi: true, taskCount: tasks.length });
+    } else {
+      presentMultiEngineResult(tasks.map(function (t, i) { return { num: t.num, engine: engineResults[i] }; }), { problemText: text, save: true, elapsedMs: engineMs, allowAI: true });
+    }
   }
 
   function handleResultAction(action) {
@@ -1476,6 +1723,8 @@
       if (current.copyText) copyText(current.copyText);
       return;
     }
+    if (action === 'view-photo') { openPhotoModal(current.photoData); return; }
+    if (action === 'download-photo') { downloadPhotoData(current.photoData); return; }
     if (action === 'stop') {
       stopSolve();
       return;
@@ -1504,7 +1753,8 @@
       var text = current.problemText || els.problemText.value.trim();
       if (!text) { toast('Впишите условие задачи.'); return; }
       var engineRef = current.engineResult && current.engineResult.ok ? current.engineResult : null;
-      startAISolve(text, engineRef);
+      var isMulti = !!current.multi || current.kind === 'multi-engine';
+      startAISolve(text, engineRef, { multi: isMulti, taskCount: current.taskCount || (current.multiResults ? current.multiResults.length : 0) });
       return;
     }
   }
@@ -1525,6 +1775,14 @@
     if (els.setShowText) els.setShowText.addEventListener('change', function () { updateSetting('showProblemText', els.setShowText.checked); });
     if (els.setExplanations) els.setExplanations.addEventListener('change', function () { updateSetting('explanations', els.setExplanations.checked); });
     if (els.setAutoSolve) els.setAutoSolve.addEventListener('change', function () { updateSetting('autoSolve', els.setAutoSolve.checked); });
+    if (els.setSavePhotos) els.setSavePhotos.addEventListener('change', function () { updateSetting('savePhotos', els.setSavePhotos.checked); });
+    if (els.setVibration) els.setVibration.addEventListener('change', function () { updateSetting('vibration', els.setVibration.checked); });
+    (els.accentRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('accent', r.value === 'black' ? 'black' : 'blue'); }); });
+    if (els.photoModal) {
+      els.photoModal.addEventListener('click', function (event) { if (event.target.closest('[data-photo-close]')) closePhotoModal(); });
+      if (els.photoDownloadBtn) els.photoDownloadBtn.addEventListener('click', function () { if (state.currentResult && state.currentResult.photoData) downloadPhotoData(state.currentResult.photoData); });
+      document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !els.photoModal.hidden) closePhotoModal(); });
+    }
     if (els.toggleTextBtn) els.toggleTextBtn.addEventListener('click', toggleTextField);
     (els.detailRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('explanations', r.value === 'full'); }); });
     (els.themeRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('theme', r.value === 'dark' ? 'dark' : 'light'); }); });
@@ -1606,6 +1864,7 @@
       clearTimeout(resetClearConfirm._timer);
       resetClearConfirm();
       state.history = [];
+      clearPhotoData();
       persistHistory();
       updateHistoryBadge();
       renderHistory();
@@ -1648,7 +1907,8 @@
       ocrDone: $('ocrDone'), ocrError: $('ocrError'), rotatePhotoBtn: $('rotatePhotoBtn'),
       ocrAgainBtn: $('ocrAgainBtn'), removePhotoBtn: $('removePhotoBtn'), photoArea: $('photoArea'),
       problemText: $('problemText'), textCount: $('textCount'), clearTextBtn: $('clearTextBtn'),
-      setAutoSolve: $('setAutoSolve'), detailRadios: $$('input[name="detailMode"]'), themeRadios: $$('input[name="themeMode"]'),
+      setAutoSolve: $('setAutoSolve'), setSavePhotos: $('setSavePhotos'), setVibration: $('setVibration'), detailRadios: $$('input[name="detailMode"]'), themeRadios: $$('input[name="themeMode"]'), accentRadios: $$('input[name="accentMode"]'),
+      photoModal: $('photoModal'), photoModalImg: $('photoModalImg'), photoDownloadBtn: $('photoDownloadBtn'),
       modeHint: $('modeHint'), solveBtn: $('solveBtn'), solveBtnLabel: $('solveBtnLabel'),
       modelMini: $('modelMini'), modelMiniDot: $('modelMiniDot'), modelMiniText: $('modelMiniText'),
       resultPanel: $('resultPanel'), resultMeta: $('resultMeta'), resultBody: $('resultBody'),
@@ -1671,8 +1931,19 @@
     initAI();
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        try {
+          var last = Number(sessionStorage.getItem('fizlokal_sw_reload') || '0');
+          if (Date.now() - last < 10000) return;
+          sessionStorage.setItem('fizlokal_sw_reload', String(Date.now()));
+        } catch (err) {
+          if (window.__fizlokalReloaded) return;
+          window.__fizlokalReloaded = true;
+        }
+        window.location.reload();
+      });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function (err) {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(function (err) {
           if (window.console) console.warn('Service Worker:', err);
         });
       });

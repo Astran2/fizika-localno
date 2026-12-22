@@ -202,43 +202,44 @@
         </div>
         <div class="settings-wrap">
           <section class="card settings-card">
-            <div class="setting-row">
-              <div class="setting-copy">
-                <strong>Ответ</strong>
-                <span>Кратко или с объяснениями.</span>
+            <h2 class="settings-group-title">Оформление</h2>
+            <div class="setting-block">
+              <div class="setting-copy"><strong>Тема</strong><span>Оформление приложения.</span></div>
+              <div class="answer-switch" role="radiogroup" aria-label="Тема оформления">
+                <label><input type="radio" name="themeMode" value="light" checked><span>Светлая</span></label>
+                <label><input type="radio" name="themeMode" value="dark"><span>Тёмная</span></label>
               </div>
-              <div class="segmented detail-segmented" role="radiogroup" aria-label="Подробность ответа">
-                <label class="seg-option">
-                  <input type="radio" name="detailMode" value="brief" checked>
-                  <span>Кратко</span>
-                </label>
-                <label class="seg-option">
-                  <input type="radio" name="detailMode" value="full">
-                  <span>С объяснениями</span>
-                </label>
+            </div>
+            <div class="setting-block">
+              <div class="setting-copy"><strong>Цвет кнопок</strong><span>Синий или чёрный.</span></div>
+              <div class="answer-switch" role="radiogroup" aria-label="Цвет кнопок">
+                <label><input type="radio" name="accentMode" value="blue" checked><span>Синий</span></label>
+                <label><input type="radio" name="accentMode" value="black"><span>Чёрный</span></label>
+              </div>
+            </div>
+            <h2 class="settings-group-title">Решение</h2>
+            <div class="setting-block">
+              <div class="setting-copy"><strong>Ответ</strong><span>Кратко или с объяснениями.</span></div>
+              <div class="answer-switch" role="radiogroup" aria-label="Подробность ответа">
+                <label><input type="radio" name="detailMode" value="brief" checked><span>Кратко</span></label>
+                <label><input type="radio" name="detailMode" value="full"><span>С объяснениями</span></label>
               </div>
             </div>
             <div class="setting-row">
-              <div class="setting-copy">
-                <strong>Тема</strong>
-                <span>Оформление приложения.</span>
-              </div>
-              <div class="segmented detail-segmented" role="radiogroup" aria-label="Тема оформления">
-                <label class="seg-option"><input type="radio" name="themeMode" value="light" checked><span>Светлая</span></label>
-                <label class="seg-option"><input type="radio" name="themeMode" value="dark"><span>Тёмная</span></label>
-              </div>
+              <div class="setting-copy"><strong>Решать сразу после фото</strong><span>Сразу показывать решение после распознавания.</span></div>
+              <label class="switch-control"><input type="checkbox" id="setAutoSolve" aria-label="Решать сразу после фото"><span class="switch" aria-hidden="true"></span></label>
             </div>
             <div class="setting-row">
-              <div class="setting-copy">
-                <strong>Решать сразу после фото</strong>
-                <span>Сразу показывать решение после распознавания.</span>
-              </div>
-              <label class="switch-control">
-                <input type="checkbox" id="setAutoSolve" aria-label="Решать сразу после фото">
-                <span class="switch" aria-hidden="true"></span>
-              </label>
+              <div class="setting-copy"><strong>Вибрация при ответе</strong><span>Короткая вибрация, когда решение готово.</span></div>
+              <label class="switch-control"><input type="checkbox" id="setVibration" aria-label="Вибрация при ответе"><span class="switch" aria-hidden="true"></span></label>
+            </div>
+            <h2 class="settings-group-title">История</h2>
+            <div class="setting-row">
+              <div class="setting-copy"><strong>Сохранять фото в истории</strong><span>Фото условия можно будет открыть и скачать из истории.</span></div>
+              <label class="switch-control"><input type="checkbox" id="setSavePhotos" aria-label="Сохранять фото в истории"><span class="switch" aria-hidden="true"></span></label>
             </div>
           </section>
+          <p class="app-version">Версия 1.6.0</p>
         </div>
       </section>
     </main>
@@ -263,6 +264,17 @@
         <span>Настройки</span>
       </button>
     </nav>
+  </div>
+
+  <div class="photo-modal" id="photoModal" hidden>
+    <div class="photo-modal-backdrop" data-photo-close></div>
+    <figure class="photo-modal-card" role="dialog" aria-modal="true" aria-label="Фото условия">
+      <img id="photoModalImg" alt="Фото условия из истории">
+      <figcaption class="photo-modal-actions">
+        <button class="btn primary" type="button" id="photoDownloadBtn">Скачать фото</button>
+        <button class="btn ghost" type="button" data-photo-close>Закрыть</button>
+      </figcaption>
+    </figure>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
