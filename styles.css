@@ -1159,10 +1159,12 @@ textarea#problemText:focus {
   overflow-y: auto;
   padding: 15px 17px;
   border-radius: 15px;
-  background: var(--ink);
-  color: #f1eee5;
+  border: 1px solid #e6ded0;
+  background: #fffdf8;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9);
+  color: #1f2937;
   font-size: 14px;
-  line-height: 1.62;
+  line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -1177,7 +1179,7 @@ textarea#problemText:focus {
 .skeleton-line {
   height: 10px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.1) 20%, rgba(255, 255, 255, 0.26) 50%, rgba(255, 255, 255, 0.1) 80%);
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.08) 20%, rgba(15, 23, 42, 0.18) 50%, rgba(15, 23, 42, 0.08) 80%);
   background-size: 220% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -3071,3 +3073,19 @@ html[data-theme="dark"] .multi-hint { background: #172b57; color: #bfdbfe; }
 .fatal-banner strong { font-size: 15px; }
 .fatal-banner .btn { align-self: flex-start; }
 html[data-theme="dark"] .fatal-banner { background: #3a1614; border-color: #7f1d1d; color: #fecaca; }
+
+
+/* ── v1.9: тёмная тема панели размышления ───────────── */
+html[data-theme="dark"] .thinking-stream {
+  background: #101827;
+  border-color: #263047;
+  color: #dbe4ef;
+  box-shadow: none;
+}
+html[data-theme="dark"] .skeleton-line {
+  background: linear-gradient(90deg, rgba(148, 163, 184, .12) 20%, rgba(148, 163, 184, .28) 50%, rgba(148, 163, 184, .12) 80%);
+  background-size: 220% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+html[data-theme="dark"] .thinking-note { color: #8aa0bc; }
+html[data-theme="dark"] .thinking-time { color: #8aa0bc; }

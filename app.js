@@ -222,11 +222,21 @@
   }
 
   function latexToUnicode(text) {
-    var s = String(text).replace(/\u0000/g, '');
+    var s = String(text || '').replace(/\u0000/g, '');
     s = s.replace(/\\\[([\s\S]*?)\\\]/g, function (_, m) { return '\n```\n' + m.trim() + '\n```\n'; });
     s = s.replace(/\$\$([\s\S]*?)\$\$/g, function (_, m) { return '\n```\n' + m.trim() + '\n```\n'; });
     s = s.replace(/\\\(([\s\S]*?)\\\)/g, function (_, m) { return '`' + m.trim() + '`'; });
     s = s.replace(/\$([^$\n]+?)\$/g, function (_, m) { return '`' + m.trim() + '`'; });
+
+    var prev;
+    do {
+      prev = s;
+      s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|textrm|textbf)\{([^{}]*)\}/g, '$1');
+      s = s.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)');
+      s = s.replace(/\\sqrt\{([^{}]*)\}/g, '√($1)');
+      s = s.replace(/([_^])\{([^{}]+)\}/g, '$1$2');
+    } while (s !== prev);
+
     var map = {
       '\\cdot': '·', '\\times': '×', '\\div': '÷', '\\pm': '±', '\\approx': '≈', '\\neq': '≠',
       '\\leq': '≤', '\\le': '≤', '\\geq': '≥', '\\ge': '≥', '\\Delta': 'Δ', '\\delta': 'δ',
@@ -236,15 +246,30 @@
       '\\to': '→', '\\Rightarrow': '⇒', '\\circ': '°', '\\degree': '°'
     };
     Object.keys(map).forEach(function (k) { s = s.split(k).join(map[k]); });
-    s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
-    s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
-    s = s.replace(/\\text\{([^{}]*)\}/g, '$1').replace(/\\mathrm\{([^{}]*)\}/g, '$1');
-    s = s.replace(/\\left|\\right/g, '').replace(/\\[,;:! ]/g, ' ');
+    s = s.replace(/\\left|\\right/g, '');
+    s = s.replace(/\\[,;:! ]/g, ' ');
+    s = s.replace(/\\(?:quad|qquad)/g, ' ');
+    s = s.replace(/\\[a-zA-Z]+/g, '');
+    s = s.replace(/[{}]/g, '');
+    s = s.replace(/\s+([,.;:])/g, '$1').replace(/[ \t]{2,}/g, ' ');
     return s;
   }
 
+  function streamDisplayText(raw) {
+    var t = visibleAIResponse(raw);
+    t = t.replace(/```[a-zA-Z]*\s*/g, '');
+    t = t.replace(/^[ \t]*(?:#{1,6}[ \t]*)+/gm, '');
+    t = latexToUnicode(t);
+    t = t.replace(/^[ \t]*(?:#{1,6}[ \t]*)+/gm, '');
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/`([^`\n]+)`/g, '$1');
+    t = t.replace(/^[ \t]*[-*•][ \t]+/gm, '• ');
+    t = t.replace(/\$+/g, '');
+    t = t.replace(/\\[a-zA-Z]*$/, '');
+    return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\s+/, '');
+  }
+
   function renderMarkdown(input) {
-    var raw = latexToUnicode(visibleAIResponse(input));
+    var raw = latexToUnicode(visibleAIResponse(input).replace(/^(#{1,6})[ \t]+\1[ \t]+/gm, '$1 '));
     var blocks = [];
     raw = raw.replace(/```[^\n`]*\n?([\s\S]*?)```/g, function (_, code) {
       blocks.push(code.replace(/\n$/, ''));
@@ -779,7 +804,7 @@
 
   function updateThinkingStream(streamEl, raw) {
     if (!streamEl) return;
-    var text = visibleAIResponse(raw).replace(/^```(?:markdown|md)?\s*/i, '');
+    var text = streamDisplayText(raw);
     if (!text.trim()) return;
     streamEl.classList.remove('is-empty');
     streamEl.textContent = text;
@@ -1007,10 +1032,119 @@
   }
 
   /* ── Результат: нейросеть ──────────────────────────────────── */
+  function aiParseLines(text) {
+    var src = visibleAIResponse(text).replace(/^(#{1,6})[ \t]+\1[ \t]+/gm, '$1 ').trim();
+    var lines = src.split(/\n/);
+    var tasks = [];
+    var current = null;
+    var section = 'extra';
+
+    function newTask(num, title) {
+      return { num: num || 0, title: title || '', given: [], solution: [], answer: [], extra: [] };
+    }
+    current = newTask(); tasks.push(current);
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var m = /^\s*(#{1,6})\s*(.+?)\s*#*\s*$/.exec(line);
+      if (m) {
+        var title = m[2].replace(/#+$/g, '').trim();
+        var h = title.toLowerCase();
+        var taskHeader = h.replace(/[«»"""']/g, '').match(/(?:задача|задание|номер|№)\s*([0-9]{1,2})/);
+        if (taskHeader) {
+          current = newTask(parseInt(taskHeader[1], 10), title);
+          tasks.push(current);
+          section = 'extra';
+          continue;
+        }
+        if (h.indexOf('дано') === 0 || h === 'дано') { section = 'given'; continue; }
+        if (h.indexOf('решение') === 0 || h.indexOf('решение') === 0) { section = 'solution'; continue; }
+        if (h.indexOf('ответ') === 0 || h.indexOf('итог') === 0) { section = 'answer'; continue; }
+        section = 'solution';
+        continue;
+      }
+      var clean = latexToUnicode(line).replace(/^[ \t]*[-*•][ \t]+/, '').trim();
+      if (!clean) continue;
+      if (section === 'given') current.given.push(clean);
+      else if (section === 'solution') current.solution.push(clean);
+      else if (section === 'answer') current.answer.push(clean);
+      else current.extra.push(clean);
+    }
+
+    tasks = tasks.filter(function (t) { return t.given.length || t.solution.length || t.answer.length || t.extra.length; });
+    if (!tasks.length) {
+      var plain = visibleAIResponse(text).split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+      tasks = [{ num: 0, title: '', given: [], solution: plain, answer: [], extra: [] }];
+    }
+    tasks.forEach(function (t) {
+      if (!t.solution.length && t.extra.length) t.solution = t.extra;
+      t.extra = [];
+    });
+    return tasks;
+  }
+
+  function aiGivenRows(items) {
+    if (!items.length) return '<li><p class="data-empty">Не указаны отдельно</p></li>';
+    return items.map(function (line) {
+      var idx = line.search(/\s[:=]\s/);
+      if (idx > 0 && idx < 90) {
+        var key = line.slice(0, idx).replace(/[:.]+$/, '').trim();
+        var val = line.slice(idx).trim().replace(/^[:=]\s*/, '').trim();
+        return '<li class="data-row"><span class="data-key">' + escapeHtml(key || 'Дано') + '</span><span class="data-val">' + escapeHtml(val || line) + '</span></li>';
+      }
+      return '<li class="data-row"><span class="data-key">' + escapeHtml(line.replace(/^[-*•]\s*/, '')) + '</span></li>';
+    }).join('');
+  }
+
+  function aiSolutionHtml(lines, detailed) {
+    var usable = lines.slice();
+    if (usable.length > 14) usable = usable.slice(0, 14);
+    var mathRe = /[=√·×÷°²³Δ]/;
+    if (!detailed) {
+      var formulas = usable.filter(function (l) { return mathRe.test(l); });
+      if (formulas.length) return formulas.slice(0, 4).map(function (l) { return '<div class="formula-band">' + escapeHtml(l) + '</div>'; }).join('\n');
+      var short = usable.slice(0, 2).join(' ');
+      return short ? '<p class="step-text">' + escapeHtml(short) + '</p>' : '<p class="data-empty">Формула и подстановка не указаны.</p>';
+    }
+    var html = usable.map(function (l) {
+      if (mathRe.test(l)) return '<div class="formula-band">' + escapeHtml(l) + '</div>';
+      return '<div class="step"><p class="step-title">Решение</p><p class="step-text">' + escapeHtml(l) + '</p></div>';
+    }).join('\n');
+    return html || '<p class="data-empty">Формула и подстановка не указаны.</p>';
+  }
+
+  function buildAITaskBodyHtml(task, detailed) {
+    var givenHtml = aiGivenRows(task.given);
+    var answerText = task.answer.join(' ').trim() || extractLLMAnswer(task.solution.join(' '));
+    var findText = task.answer.length ? answerText : 'Найти решение';
+    return [
+      '<div class="given-box">',
+      '  <div class="given-col"><h3>Дано</h3><ul class="data-list">' + givenHtml + '</ul></div>',
+      '  <div class="given-col"><h3>Найти</h3><ul class="data-list"><li class="data-row"><span class="data-key">Задача</span><span class="data-val">' + escapeHtml(findText.length > 110 ? findText.slice(0, 107) + '…' : findText) + '</span></li></ul></div>',
+      '</div>',
+      '<div class="solution-section"><h3>Решение</h3><div class="steps">' + aiSolutionHtml(task.solution, detailed) + '</div></div>',
+      '<div class="answer-block"><span class="answer-kicker">Ответ</span><p class="answer-value">' + escapeHtml(answerText || '—') + '</p></div>'
+    ].join('\n');
+  }
+
+  function buildAISolutionHtml(tasks, detailed) {
+    if (!tasks || !tasks.length) return '';
+    if (tasks.length === 1) return buildAITaskBodyHtml(tasks[0], detailed);
+    return '<div class="multi-tasks ai-multi-tasks">' + tasks.map(function (t, idx) {
+      var num = t.num || (idx + 1);
+      return [
+        '<section class="multi-task" data-task-num="' + num + '">',
+        '  <div class="task-head"><span class="task-number">Задача ' + num + '</span><span class="badge ai"><span class="badge-dot"></span>Нейросеть</span></div>',
+        buildAITaskBodyHtml(t, detailed),
+        '</section>'
+      ].join('\n');
+    }).join('\n') + '</div>';
+  }
+
   function presentLLMResult(finalText, opts) {
     opts = opts || {};
     var fromHistory = !!opts.fromHistory;
-    var brief = opts.brief !== undefined ? !!opts.brief : !(state.settings && state.settings.explanations);
+    var detailed = !!(state.settings && state.settings.explanations);
     var multi = !!opts.multi;
     var taskCount = Number(opts.taskCount) || 0;
     var problemText = opts.problemText || els.problemText.value.trim();
@@ -1022,31 +1156,38 @@
       : 'нейросеть · ' + formatDuration(opts.elapsedMs || 0);
 
     setResultMeta(meta);
-    var title = aborted ? 'Частичное решение' : (multi ? 'Решение задач' : (brief ? 'Кратко' : 'Подробное решение'));
-    var topic = multi ? ('Карточка · ' + taskCount + ' ' + plural(taskCount, 'задача', 'задачи', 'задач')) : 'Ответ нейросети';
+    var parsedTasks = aiParseLines(finalText);
+    var title = aborted ? 'Частичное решение' : (multi ? 'Решение задач' : (detailed ? 'Подробное решение' : 'Кратко'));
+    var topic = multi ? ('Карточка · ' + (taskCount || parsedTasks.length) + ' ' + plural(taskCount || parsedTasks.length, 'задача', 'задачи', 'задач')) : 'Ответ нейросети';
+    var structured = buildAISolutionHtml(parsedTasks, detailed);
+    var bodyHtml = structured || ('<div class="llm-result">' + renderMarkdown(finalText) + '</div>');
+
+    var actions = [
+      '<div class="result-actions">',
+      '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>',
+      '  <button class="btn ghost small" type="button" data-result-action="retry-ai">Решить ещё раз</button>'
+    ];
+    if (engineResult) actions.push('  <button class="btn ghost small" type="button" data-result-action="show-engine">Показать по формулам</button>');
+    actions.push('  <button class="btn ghost small" type="button" data-result-action="toggle-detail">' + (detailed ? 'Кратко' : 'С объяснениями') + '</button>');
+    actions.push('</div>');
+
     els.resultBody.innerHTML = [
       '<div class="result-head">',
       '  <div><span class="result-topic">' + (aborted ? topic + ' · остановлено' : topic) + '</span><h2>' + title + '</h2></div>',
       '  <span class="badge ai"><span class="badge-dot"></span>Нейросеть · локально</span>',
       '</div>',
-      '<div class="llm-result">' + renderMarkdown(finalText) + '</div>',
+      bodyHtml,
       '<div class="llm-disclaimer">',
       '  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8 21 19.5H3L12 3.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v4.2M12 16.4v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-      '  <span>' + (aborted
-        ? 'Генерация остановлена — ответ может быть неполным.'
-        : (brief ? 'Проверьте вычисления.' : 'Локальная модель ' + escapeHtml(modelName) + ' может ошибаться — проверьте формулы и арифметику.')) + '</span>',
+      '  <span>' + (aborted ? 'Генерация остановлена — ответ может быть неполным.' : 'Проверьте вычисления.') + '</span>',
       '</div>',
-      '<div class="result-actions">',
-      '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>',
-      '  <button class="btn ghost small" type="button" data-result-action="retry-ai">Решить ещё раз</button>',
-      engineResult ? '  <button class="btn ghost small" type="button" data-result-action="show-engine">Показать по формулам</button>' : '',
-      '</div>'
+      actions.join('\n')
     ].filter(Boolean).join('\n');
 
-    var answerSummary = multi ? ('Задач: ' + (taskCount || 'несколько') + ' · ответы в решении') : (extractLLMAnswer(finalText) || 'См. решение');
+    var answerSummary = multi ? ('Задач: ' + (taskCount || parsedTasks.length) + ' · ответы в решении') : (extractLLMAnswer(finalText) || 'См. решение');
     state.currentResult = {
       kind: 'ai', problemText: problemText, engineResult: engineResult, copyText: finalText,
-      answerText: answerSummary, modelName: modelName, aborted: aborted, brief: brief, multi: multi, taskCount: taskCount
+      answerText: answerSummary, modelName: modelName, aborted: aborted, brief: !detailed, multi: multi, taskCount: taskCount
     };
 
     if (!fromHistory && opts.save !== false) {
@@ -1056,7 +1197,7 @@
         topic: multi ? 'Несколько задач' : (engineResult ? (engineResult.topic || 'Физика') : 'Физика'),
         problemText: problemText, answerText: answerSummary,
         resultText: finalText, engineResult: engineResult ? safeClone(engineResult) : null,
-        modelName: modelName, aborted: aborted, brief: brief, multi: multi, taskCount: taskCount
+        modelName: modelName, aborted: aborted, brief: !detailed, multi: multi, taskCount: taskCount
       };
       addHistory(entry, state.photo ? { dataUrl: state.photo.preview, name: state.photo.name } : null);
       vibrateOnResult();
@@ -1626,7 +1767,7 @@
         reference: reference,
         brief: brief,
         multi: multi,
-        maxTokens: multi ? 1300 : 700,
+        maxTokens: multi ? Math.min(750, 260 * Math.max(1, (typeof splitTasks === 'function' ? splitTasks(text).length : 1)) + 180) : 380,
         onToken: function (piece) {
           if (seq !== state.solveSeq) return;
           raw += piece;
@@ -1980,7 +2121,7 @@
         window.location.reload();
       });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=1.7.0', { updateViaCache: 'none' }).then(function (reg) { if (reg && reg.update) reg.update().catch(function () {}); }).catch(function (err) {
+        navigator.serviceWorker.register('./sw.js?v=1.9.0', { updateViaCache: 'none' }).then(function (reg) { if (reg && reg.update) reg.update().catch(function () {}); }).catch(function (err) {
           if (window.console) console.warn('Service Worker:', err);
         });
       });

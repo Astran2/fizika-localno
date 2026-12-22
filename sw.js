@@ -1,5 +1,5 @@
-﻿/* ФизЛокал v1.7 — Service Worker: свежая оболочка из сети, устойчивая установка, офлайн-фолбэк */
-const CACHE_NAME = 'fizlokal-shell-v1.7.0';
+﻿/* ФизЛокал v1.8 — Service Worker: свежая оболочка из сети, устойчивая установка, офлайн-фолбэк */
+const CACHE_NAME = 'fizlokal-shell-v1.9.0';
 const PRECACHE = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './js/physics-engine.js', './js/ocr.js', './js/local-ai.js',
