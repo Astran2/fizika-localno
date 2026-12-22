@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101b2d">
+  <meta name="description" content="ФизЛокал — карманный решатель задач по физике: фото условия, распознавание текста и нейросеть, которые работают прямо на телефоне.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ФизЛокал">
+  <title>ФизЛокал — решатель задач по физике локально</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="brand" type="button" data-nav="solve" aria-label="ФизЛокал — открыть решатель">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#f4f0e6" stroke-width="2.4" transform="rotate(-28 24 24)"/>
+            <ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#5ecbd3" stroke-width="2.4" transform="rotate(32 24 24)"/>
+            <ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#5ecbd3" stroke-width="2.4" transform="rotate(92 24 24)"/>
+            <circle cx="24" cy="24" r="4.5" fill="#ff6b35"/>
+            <circle cx="40.5" cy="15.5" r="2.4" fill="#f4f0e6"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>ФизЛокал</strong>
+          <span>решает на устройстве</span>
+        </span>
+      </button>
+
+      <nav class="topnav" aria-label="Разделы приложения">
+        <button class="nav-link is-active" type="button" data-nav="solve" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.2h6L9.8 22l8.7-11.4h-6L13 2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          Решить
+        </button>
+        <button class="nav-link" type="button" data-nav="history">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 5v4h4M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          История
+        </button>
+        <button class="nav-link" type="button" data-nav="model">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+          Модель
+        </button>
+      </nav>
+
+      <div class="local-pill" title="Задачи, фотографии и модель не покидают устройство">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span class="local-pill-text">Локально</span>
+        <span class="local-pill-sub" id="netBadge">офлайн</span>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- ЭКРАН 1: РЕШИТЬ -->
+      <section class="view is-active" id="view-solve" data-view-panel="solve" aria-labelledby="hero-title">
+        <div class="hero-row">
+          <div class="hero-copy">
+            <span class="kicker">Карманная лаборатория</span>
+            <h1 id="hero-title">Задача по физике — <span class="hero-accent">от фото до решения.</span></h1>
+            <p>Сфотографируйте условие или впишите его текстом. Текст распознаётся, а задача решается прямо на устройстве — без отправки в облако.</p>
+          </div>
+          <ul class="hero-facts" aria-label="Что умеет приложение">
+            <li><strong>01</strong><span>Фото → текст<br>OCR офлайн</span></li>
+            <li><strong>02</strong><span>Нейросеть<br>в браузере</span></li>
+            <li><strong>03</strong><span>Формулы<br>для проверки</span></li>
+          </ul>
+        </div>
+
+        <div class="workspace">
+          <!-- Левая колонка: условие -->
+          <section class="card composer" aria-labelledby="composer-title">
+            <div class="card-head">
+              <div>
+                <span class="kicker">01 · Условие</span>
+                <h2 id="composer-title">Что решаем?</h2>
+              </div>
+              <button class="icon-btn" type="button" id="exampleBtn" title="Вставить пример задачи">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6-5.6-1.9L10.1 9 12 3.5ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                <span>Пример</span>
+              </button>
+            </div>
+
+            <div class="photo-area" id="photoArea">
+              <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+              <input type="file" id="galleryInput" accept="image/*" hidden>
+
+              <div class="dropzone" id="dropzone">
+                <div class="drop-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.7A1.5 1.5 0 0 1 10 3.5h4a1.5 1.5 0 0 1 1.3.8l1 1.7h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+                </div>
+                <div class="drop-copy">
+                  <strong>Фото условия</strong>
+                  <p>Сфотографируйте страницу учебника или прикрепите готовый снимок</p>
+                </div>
+                <div class="drop-actions">
+                  <button class="btn primary" type="button" id="cameraBtn">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.7A1.5 1.5 0 0 1 10 3.5h4a1.5 1.5 0 0 1 1.3.8l1 1.7h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+                    Сфотографировать
+                  </button>
+                  <button class="btn ghost" type="button" id="galleryBtn">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m5 17 4.5-4.2 3.2 2.8 2.6-2.3L19 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    Из галереи
+                  </button>
+                </div>
+                <p class="drop-hint">Распознавание идёт на устройстве. Лучше всего — ровный печатный текст при хорошем свете.</p>
+              </div>
+
+              <div class="photo-preview" id="photoPreview" hidden>
+                <div class="photo-frame">
+                  <img id="photoImg" alt="Прикреплённое фото условия задачи">
+                  <span class="photo-corner tl" aria-hidden="true"></span>
+                  <span class="photo-corner tr" aria-hidden="true"></span>
+                  <span class="photo-corner bl" aria-hidden="true"></span>
+                  <span class="photo-corner br" aria-hidden="true"></span>
+                </div>
+                <div class="photo-side">
+                  <div class="ocr-status" id="ocrStatus" hidden role="status" aria-live="polite">
+                    <div class="ocr-status-top">
+                      <span class="ocr-spinner" aria-hidden="true"></span>
+                      <span id="ocrStatusText">Распознаю текст…</span>
+                      <span id="ocrPercent">0%</span>
+                    </div>
+                    <div class="progress" aria-hidden="true"><div class="progress-bar" id="ocrProgressBar"></div></div>
+                  </div>
+                  <p class="ocr-done" id="ocrDone" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.4 4.4L19 7.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    Текст распознан — проверьте его ниже
+                  </p>
+                  <p class="ocr-error" id="ocrError" hidden></p>
+                  <div class="photo-actions">
+                    <button class="btn ghost small" type="button" id="rotatePhotoBtn" title="Повернуть фото на 90°">Повернуть</button>
+                    <button class="btn ghost small" type="button" id="ocrAgainBtn">Распознать ещё раз</button>
+                    <button class="btn text small" type="button" id="removePhotoBtn">Удалить фото</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="text-field">
+              <div class="field-head">
+                <label class="field-label" for="problemText">Текст задачи</label>
+                <span class="field-count" id="textCount">0 символов</span>
+              </div>
+              <textarea id="problemText" rows="6" spellcheck="true" autocomplete="off" placeholder="Например: Автомобиль трогается с места и движется равноускоренно с ускорением 2 м/с². Какой путь он пройдёт за 5 с?"></textarea>
+              <div class="text-tools">
+                <span class="text-hint">Можно редактировать распознанный текст</span>
+                <button class="link-btn" type="button" id="clearTextBtn">Очистить</button>
+              </div>
+            </div>
+
+            <fieldset class="mode-group">
+              <legend>Режим решения</legend>
+              <div class="segmented" role="radiogroup" aria-label="Режим решения">
+                <label class="seg-option">
+                  <input type="radio" name="solveMode" value="auto" checked>
+                  <span>Авто</span>
+                </label>
+                <label class="seg-option">
+                  <input type="radio" name="solveMode" value="ai">
+                  <span>Нейросеть</span>
+                </label>
+                <label class="seg-option">
+                  <input type="radio" name="solveMode" value="engine">
+                  <span>По формулам</span>
+                </label>
+              </div>
+              <p class="mode-hint" id="modeHint">Сначала точные формулы. Если задача сложнее — подключится локальная нейросеть.</p>
+            </fieldset>
+
+            <button class="solve-btn" type="button" id="solveBtn">
+              <span class="solve-btn-label" id="solveBtnLabel">Решить задачу</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+
+            <div class="model-mini" id="modelMini">
+              <span class="status-dot" id="modelMiniDot" aria-hidden="true"></span>
+              <span class="model-mini-text" id="modelMiniText">Проверяю локальную модель…</span>
+              <button class="link-btn" type="button" data-nav="model">Настроить</button>
+            </div>
+          </section>
+
+          <!-- Правая колонка: решение -->
+          <section class="sheet result" id="resultPanel" aria-labelledby="resultTitle" aria-live="polite">
+            <header class="sheet-top">
+              <span class="kicker">02 · Решение</span>
+              <span class="solution-meta" id="resultMeta">лист пока пуст</span>
+            </header>
+            <div class="result-body" id="resultBody"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ЭКРАН 2: ИСТОРИЯ -->
+      <section class="view" id="view-history" data-view-panel="history" aria-labelledby="history-title" hidden>
+        <div class="page-head">
+          <div>
+            <span class="kicker">Архив</span>
+            <h1 id="history-title">История решений</h1>
+            <p>Решения сохраняются только в этом браузере и никуда не отправляются. Здесь же можно вернуться к условию.</p>
+          </div>
+          <button class="btn ghost danger" type="button" id="clearHistoryBtn" hidden>Очистить всё</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+        <div class="empty-state" id="historyEmpty">
+          <div class="empty-glyph" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="4 6"/><path d="M32 20v13l8 5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+          </div>
+          <h2>Пока пусто</h2>
+          <p>Решите первую задачу — она появится здесь, чтобы можно было вернуться к ходу решения.</p>
+          <button class="btn primary" type="button" data-nav="solve">Перейти к решению</button>
+        </div>
+      </section>
+
+      <!-- ЭКРАН 3: МОДЕЛЬ -->
+      <section class="view" id="view-model" data-view-panel="model" aria-labelledby="model-title" hidden>
+        <div class="page-head">
+          <div>
+            <span class="kicker">Нейросеть</span>
+            <h1 id="model-title">ИИ работает внутри телефона</h1>
+            <p>Модель скачивается один раз и дальше отвечает без интернета. Условия, фото и решения остаются на устройстве.</p>
+          </div>
+          <div class="chip-row" aria-label="Характеристики">
+            <span class="chip">WASM · без сервера</span>
+            <span class="chip">GGUF Q4</span>
+            <span class="chip">офлайн после загрузки</span>
+          </div>
+        </div>
+
+        <div class="model-layout">
+          <section class="card model-current" aria-labelledby="modelStatusTitle">
+            <div class="model-machine" aria-hidden="true">
+              <div class="model-machine-core">
+                <svg viewBox="0 0 48 48" fill="none"><ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#f4f0e6" stroke-width="2.2" transform="rotate(-28 24 24)"/><ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#5ecbd3" stroke-width="2.2" transform="rotate(32 24 24)"/><ellipse cx="24" cy="24" rx="19" ry="7.5" stroke="#5ecbd3" stroke-width="2.2" transform="rotate(92 24 24)"/><circle cx="24" cy="24" r="4.5" fill="#ff6b35"/></svg>
+              </div>
+            </div>
+            <span class="kicker">Состояние</span>
+            <h2 id="modelStatusTitle">Проверяю модель…</h2>
+            <p id="modelStatusText">Смотрю, что уже сохранено в браузере.</p>
+
+            <div class="progress model-progress" id="modelProgress" hidden aria-hidden="true">
+              <div class="progress-bar" id="modelProgressBar"></div>
+            </div>
+            <p class="progress-label" id="modelProgressLabel" hidden></p>
+
+            <div class="model-actions" id="modelActions"></div>
+
+            <div class="spec-grid">
+              <div><span>Формат</span><strong>GGUF Q4_K_M</strong></div>
+              <div><span>Выполнение</span><strong id="modelBackend">CPU · WebAssembly</strong></div>
+              <div><span>Контекст</span><strong>2048 токенов</strong></div>
+              <div><span>Приватность</span><strong>0 запросов с задачей</strong></div>
+            </div>
+          </section>
+
+          <div class="model-side">
+            <section class="card" aria-labelledby="model-choose-title">
+              <div class="card-head">
+                <div>
+                  <span class="kicker">Выбор</span>
+                  <h2 id="model-choose-title">Модель для вашего телефона</h2>
+                </div>
+              </div>
+              <div class="model-options" id="modelOptions"></div>
+            </section>
+
+            <section class="card import-card" aria-labelledby="import-title">
+              <span class="kicker">Без сети</span>
+              <h2 id="import-title">Свой GGUF-файл</h2>
+              <p>Если модель уже есть на телефоне, откройте её напрямую. Такой файл не скачивается из интернета и работает до перезагрузки страницы.</p>
+              <input type="file" id="modelFileInput" accept=".gguf" hidden>
+              <button class="btn ghost" type="button" id="modelFileBtn">Выбрать GGUF-файл</button>
+            </section>
+
+            <section class="card faq-card" aria-labelledby="faq-title">
+              <span class="kicker">Коротко</span>
+              <h2 id="faq-title">Что важно знать</h2>
+              <ul class="faq-list">
+                <li><strong>Первый запуск требует интернета.</strong> Нужно один раз скачать файл модели — 0,4 или 1,1 ГБ. Дальше она берётся из памяти браузера.</li>
+                <li><strong>Скорость зависит от телефона.</strong> На среднем смартфоне ответ может занять от десятков секунд до нескольких минут. В режиме «Авто» простые задачи решаются по формулам мгновенно.</li>
+                <li><strong>Печатный текст распознаётся лучше рукописного.</strong> Распознанный текст всегда можно поправить перед решением.</li>
+                <li><strong>Нейросеть может ошибаться.</strong> Особенно компактная модель 0,6B. Проверяйте формулы и ответ, а для типовых задач используйте точный режим «По формулам».</li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>ФизЛокал · работает без сервера</span>
+      <span>Фото, текст и решения не покидают устройство</span>
+    </footer>
+
+    <nav class="bottom-nav" aria-label="Разделы приложения">
+      <button class="bottom-link is-active" type="button" data-nav="solve" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.2h6L9.8 22l8.7-11.4h-6L13 2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span>Решить</span>
+      </button>
+      <button class="bottom-link" type="button" data-nav="history">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 5v4h4M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>История</span>
+        <span class="bottom-badge" id="historyBadge" hidden>0</span>
+      </button>
+      <button class="bottom-link" type="button" data-nav="model">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+        <span>Модель</span>
+        <span class="bottom-badge dot" id="modelBadge" aria-label="Модель не подключена"></span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./vendor/tesseract/tesseract.min.js"></script>
+  <script src="./js/physics-engine.js"></script>
+  <script src="./js/ocr.js"></script>
+  <script src="./js/local-ai.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
