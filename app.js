@@ -117,17 +117,18 @@
   function applyTextVisibility() {
     if (!els.textField) return;
     var hasPhoto = !!state.photo;
-    var show = !!(state.settings.showProblemText || !hasPhoto || state.textFieldManualOpen);
+    var show = !!(state.settings.showProblemText || state.textFieldManualOpen);
     els.textField.hidden = !show;
     if (els.toggleTextBtn) {
-      var canToggle = hasPhoto && !state.settings.showProblemText;
-      els.toggleTextBtn.hidden = !canToggle;
-      els.toggleTextBtn.textContent = show ? 'Скрыть текст' : 'Показать текст';
+      els.toggleTextBtn.hidden = !!state.settings.showProblemText;
+      els.toggleTextBtn.textContent = show
+        ? (hasPhoto ? 'Скрыть текст' : 'Скрыть ввод')
+        : (hasPhoto ? 'Показать текст' : 'Ввести текстом');
     }
   }
 
   function toggleTextField() {
-    if (!state.photo || state.settings.showProblemText) return;
+    if (state.settings.showProblemText) return;
     state.textFieldManualOpen = !state.textFieldManualOpen;
     applyTextVisibility();
     if (state.textFieldManualOpen) {
@@ -136,10 +137,9 @@
   }
 
   function syncSettingsUI() {
-    if (els.explanationsToggle) els.explanationsToggle.checked = !!state.settings.explanations;
     if (els.setShowText) els.setShowText.checked = !!state.settings.showProblemText;
-    if (els.setExplanations) els.setExplanations.checked = !!state.settings.explanations;
     if (els.setAutoSolve) els.setAutoSolve.checked = !!state.settings.autoSolve;
+    (els.detailRadios || []).forEach(function (r) { r.checked = (r.value === 'full') === !!state.settings.explanations; });
     applyTextVisibility();
     updateModeHint();
   }
@@ -1080,77 +1080,57 @@
   }
 
   function renderModelPage() {
-    if (!els.modelStatusTitle) return;
+    if (!els.modelOptions) return;
     var ai = getAI();
-    var sel = ai.selectedModel || { name: 'Qwen3', sizeLabel: '' };
-    var cachedSelected = !!(ai.cached && ai.selectedId && ai.cached[ai.selectedId]);
-    var title = 'Проверяю модель…';
-    var text = 'Смотрю, что уже сохранено в браузере.';
-    var progressVisible = false;
-    var ratio = 0;
-    var label = '';
-
-    if (!ai.supported) {
-      title = 'Нейросеть недоступна';
-      text = 'Используйте режим «Формулы».';
-    } else if (ai.runtime === 'loading') {
-      if (ai.stage === 'download') {
-        title = 'Скачиваю модель…';
-        text = 'Не закрывайте приложение.';
-        if (ai.progress && ai.progress.total) {
-          progressVisible = true;
-          ratio = ai.progress.ratio;
-          var pct = Math.round(ratio * 100);
-          label = formatBytes(ai.progress.loaded) + ' из ' + formatBytes(ai.progress.total) + ' · ' + pct + '%';
-        } else {
-          label = 'Подключение…';
-        }
-      } else if (ai.stage === 'load-cache' || ai.stage === 'load-memory') {
-        title = 'Загружаю модель…';
-        text = 'Это может занять до минуты.';
-        label = 'Подготовка…';
-      } else {
-        title = 'Загружаю модель…';
-        text = 'Это может занять до минуты.';
-        label = 'Подготовка…';
-      }
-    } else if (ai.runtime === 'ready') {
-      title = 'Модель подключена';
-      text = (ai.loadedName || sel.name) + (ai.source === 'file'
-        ? ' · файл из памяти, после перезагрузки выберите его снова.'
-        : ' · работает без интернета.');
-    } else if (ai.runtime === 'generating') {
-      title = 'Решаю задачу…';
-      text = 'Прогресс — на вкладке «Решить».';
-    } else if (ai.runtime === 'error') {
-      title = 'Не удалось подключить';
-      text = ai.error || 'Попробуйте ещё раз.';
-    } else if (cachedSelected) {
-      title = 'Модель скачана';
-      text = sel.name + ' · ' + sel.sizeLabel + '. Можно подключать — интернет не нужен.';
+    var html = '';
+    if (!ai.models || !ai.models.length) {
+      html = '<p class="data-empty">Модели недоступны в этом браузере.</p>';
     } else {
-      title = sel.name + ' не скачана';
-      text = 'Размер: ' + sel.sizeLabel + '. Скачается один раз.';
+      ai.models.forEach(function (m) {
+        var cached = !!(ai.cached && ai.cached[m.id]);
+        var isLoaded = ai.loadedId === m.id && ai.runtime === 'ready';
+        var isLoadingThis = ai.runtime === 'loading' && ai.selectedId === m.id;
+        var isGenerating = ai.runtime === 'generating' && ai.loadedId === m.id;
+        var isError = ai.runtime === 'error' && ai.selectedId === m.id;
+        var pct = 0;
+        var status, label, disabled = false, progressHtml = '';
+        if (!ai.supported) { status = 'Недоступно'; label = 'Недоступно'; disabled = true; }
+        else if (isLoaded) { status = 'Подключена'; label = 'Выбрана'; disabled = true; }
+        else if (isGenerating) { status = 'Решает задачу'; label = 'Работает'; disabled = true; }
+        else if (isLoadingThis) {
+          if (ai.stage === 'download') {
+            pct = ai.progress && ai.progress.total ? Math.round(ai.progress.ratio * 100) : 0;
+            status = 'Скачиваю…' + (pct ? ' ' + pct + '%' : '');
+            label = 'Загрузка…' + (pct ? ' ' + pct + '%' : '');
+            progressHtml = '<div class="progress model-card-progress"><div class="progress-bar" style="width:' + (pct || 6) + '%"></div></div>';
+          } else { status = 'Подключаю…'; label = 'Загрузка…'; }
+          disabled = true;
+        }
+        else if (ai.runtime === 'loading') { status = cached ? 'Скачана' : 'Не скачана'; label = cached ? 'Выбрать' : 'Скачать'; disabled = true; }
+        else if (isError) { status = 'Ошибка подключения'; label = 'Повторить'; }
+        else if (cached) { status = 'Скачана'; label = 'Выбрать'; }
+        else { status = 'Не скачана'; label = 'Скачать'; }
+        html += [
+          '<article class="model-card' + ((isLoaded || isLoadingThis) ? ' is-current' : '') + '" data-model-id="' + escapeHtml(m.id) + '">',
+          '  <div class="model-card-head">',
+          '    <div><h2 class="model-card-name">' + escapeHtml(m.name) + '</h2>',
+          '    <p class="model-card-desc">' + escapeHtml(m.description) + '</p></div>',
+          '    <span class="model-card-size">' + escapeHtml(m.sizeLabel) + '</span>',
+          '  </div>',
+          '  <p class="model-card-status">' + escapeHtml(status) + '</p>',
+          progressHtml,
+          '  <button class="btn ' + (isLoaded ? 'ghost' : 'primary') + ' model-card-btn" type="button" data-model-action="select" data-model-id="' + escapeHtml(m.id) + '"' + (disabled ? ' disabled' : '') + '>' + escapeHtml(label) + '</button>',
+          '</article>'
+        ].join('\n');
+      });
     }
-
-    els.modelStatusTitle.textContent = title;
-    els.modelStatusText.textContent = text;
-    els.modelProgress.hidden = !progressVisible;
-    if (progressVisible) els.modelProgressBar.style.width = Math.round(ratio * 100) + '%';
-    else els.modelProgressBar.style.width = '0%';
-    els.modelProgressLabel.hidden = !label;
-    els.modelProgressLabel.textContent = label;
-
-    var actionsKey = [ai.supported, ai.runtime, ai.selectedId, cachedSelected, ai.source, ai.loadedId, ai.error || '', ai.stage === 'download' ? '' : ai.stage].join('|');
-    if (actionsKey !== state.lastActionsKey) {
-      state.lastActionsKey = actionsKey;
-      els.modelActions.innerHTML = getModelActionsHTML(ai);
-    }
-
-    var optionsKey = [ai.runtime === 'loading' || ai.runtime === 'generating', ai.selectedId, Object.keys(ai.cached || {}).filter(function (k) { return ai.cached[k]; }).sort().join(',')].join('|');
-    if (optionsKey !== state.lastOptionsKey) {
-      state.lastOptionsKey = optionsKey;
-      els.modelOptions.innerHTML = getModelOptionsHTML(ai);
+    els.modelOptions.innerHTML = html;
+    if (els.modelError) {
+      var err = '';
+      if (!ai.supported) err = ai.error || 'Нейросеть недоступна. Используйте режим «Формулы».';
+      else if (ai.runtime === 'error' && ai.error) err = ai.error;
+      els.modelError.hidden = !err;
+      els.modelError.textContent = err;
     }
   }
 
@@ -1475,7 +1455,9 @@
     if (state.ocrBusy) { toast('Дождитесь окончания распознавания текста.'); return; }
     var text = els.problemText.value.trim();
     if (!text) {
-      toast('Впишите условие задачи или прикрепите фото.');
+      state.textFieldManualOpen = true;
+      applyTextVisibility();
+      toast('Введите условие текстом или прикрепите фото.');
       try { els.problemText.focus(); } catch (err) { /* необязательно */ }
       return;
     }
@@ -1556,6 +1538,7 @@
     if (els.setExplanations) els.setExplanations.addEventListener('change', function () { updateSetting('explanations', els.setExplanations.checked); });
     if (els.setAutoSolve) els.setAutoSolve.addEventListener('change', function () { updateSetting('autoSolve', els.setAutoSolve.checked); });
     if (els.toggleTextBtn) els.toggleTextBtn.addEventListener('click', toggleTextField);
+    (els.detailRadios || []).forEach(function (r) { r.addEventListener('change', function () { if (r.checked) updateSetting('explanations', r.value === 'full'); }); });
 
     els.problemText.addEventListener('input', updateTextCount);
     els.problemText.addEventListener('keydown', function (event) {
@@ -1565,7 +1548,7 @@
       }
     });
 
-    els.exampleBtn.addEventListener('click', applyExample);
+    if (els.exampleBtn) els.exampleBtn.addEventListener('click', applyExample);
     els.clearTextBtn.addEventListener('click', function () {
       if (state.busy) { toast('Дождитесь окончания решения.'); return; }
       els.problemText.value = '';
@@ -1640,61 +1623,15 @@
       toast('История очищена');
     });
 
-    els.modelActions.addEventListener('click', async function (event) {
-      var btn = event.target.closest('[data-model-action]');
-      if (!btn || !window.LocalAI) return;
-      var action = btn.getAttribute('data-model-action');
-      var ai = LocalAI.getState();
-      if (action === 'go-solve') { switchView('solve'); return; }
-      if (ai.runtime === 'loading' || ai.runtime === 'generating') return;
-      if (action === 'load') { await startModelLoad(ai.selectedId); return; }
-      if (action === 'load-compact') {
-        try { await LocalAI.setSelected('qwen3-0.6b'); } catch (err) { /* игнорируем */ }
-        await startModelLoad('qwen3-0.6b');
-        return;
-      }
-      if (action === 'unload') {
-        var ok = await LocalAI.unload();
-        toast(ok ? 'Модель выгружена из оперативной памяти' : 'Дождитесь окончания текущего действия');
-      }
-    });
-
     els.modelOptions.addEventListener('click', async function (event) {
-      var btn = event.target.closest('[data-model-id]');
+      var btn = event.target.closest('[data-model-action="select"]');
       if (!btn || !window.LocalAI) return;
+      var id = btn.getAttribute('data-model-id');
+      if (!id) return;
       var ai = LocalAI.getState();
       if (ai.runtime === 'loading' || ai.runtime === 'generating') return;
-      var id = btn.getAttribute('data-model-id');
-      if (id === ai.selectedId) return;
-      try { await LocalAI.setSelected(id); } catch (err) { toast('Не удалось выбрать модель'); }
+      await startModelLoad(id);
     });
-
-    els.modelFileBtn.addEventListener('click', function () { els.modelFileInput.click(); });
-    els.modelFileInput.addEventListener('change', function () {
-      var file = els.modelFileInput.files && els.modelFileInput.files[0];
-      els.modelFileInput.value = '';
-      if (file) handleModelFile(file);
-    });
-
-    var importCard = document.querySelector('.import-card');
-    if (importCard) {
-      ['dragenter', 'dragover'].forEach(function (name) {
-        importCard.addEventListener(name, function (event) {
-          event.preventDefault();
-          importCard.classList.add('is-dragover');
-        });
-      });
-      ['dragleave', 'dragend'].forEach(function (name) {
-        importCard.addEventListener(name, function () { importCard.classList.remove('is-dragover'); });
-      });
-      importCard.addEventListener('drop', function (event) {
-        event.preventDefault();
-        importCard.classList.remove('is-dragover');
-        var dt = event.dataTransfer;
-        var file = dt && dt.files && dt.files[0];
-        if (file) handleModelFile(file);
-      });
-    }
 
     window.addEventListener('hashchange', function () {
       if (location.hash === '#model') switchView('model');
@@ -1723,16 +1660,13 @@
       ocrAgainBtn: $('ocrAgainBtn'), removePhotoBtn: $('removePhotoBtn'), photoArea: $('photoArea'),
       problemText: $('problemText'), textCount: $('textCount'), clearTextBtn: $('clearTextBtn'),
       textField: $('textField'), toggleTextBtn: $('toggleTextBtn'),
-      explanationsToggle: $('explanationsToggle'), setShowText: $('setShowText'),
-      setExplanations: $('setExplanations'), setAutoSolve: $('setAutoSolve'),
+      setShowText: $('setShowText'), setAutoSolve: $('setAutoSolve'),
+      detailRadios: $$('input[name="detailMode"]'),
       modeHint: $('modeHint'), solveBtn: $('solveBtn'), solveBtnLabel: $('solveBtnLabel'),
       modelMini: $('modelMini'), modelMiniDot: $('modelMiniDot'), modelMiniText: $('modelMiniText'),
       resultPanel: $('resultPanel'), resultMeta: $('resultMeta'), resultBody: $('resultBody'),
       historyList: $('historyList'), historyEmpty: $('historyEmpty'), clearHistoryBtn: $('clearHistoryBtn'), historyBadge: $('historyBadge'),
-      modelStatusTitle: $('modelStatusTitle'), modelStatusText: $('modelStatusText'),
-      modelProgress: $('modelProgress'), modelProgressBar: $('modelProgressBar'), modelProgressLabel: $('modelProgressLabel'),
-      modelActions: $('modelActions'), modelOptions: $('modelOptions'),
-      modelFileInput: $('modelFileInput'), modelFileBtn: $('modelFileBtn'), modelBadge: $('modelBadge')
+      modelOptions: $('modelOptions'), modelError: $('modelError'), modelBadge: $('modelBadge')
     };
 
     state.history = loadHistory();

@@ -68,13 +68,6 @@
 
         <div class="workspace">
           <section class="card composer" aria-label="Условие задачи">
-            <div class="composer-top">
-              <span class="composer-label">Условие</span>
-              <button class="icon-btn" type="button" id="exampleBtn" title="Вставить пример задачи">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6-5.6-1.9L10.1 9 12 3.5ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-                <span>Пример</span>
-              </button>
-            </div>
 
             <div class="photo-area" id="photoArea">
               <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
@@ -85,8 +78,8 @@
                   <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.7A1.5 1.5 0 0 1 10 3.5h4a1.5 1.5 0 0 1 1.3.8l1 1.7h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
                 </div>
                 <div class="drop-copy">
-                  <strong>Фото условия</strong>
-                  <p>Сфотографируйте или выберите из галереи</p>
+                  <strong>Сфотографируйте условие</strong>
+                  <p>Или выберите готовое фото из галереи</p>
                 </div>
                 <div class="drop-actions">
                   <button class="btn primary" type="button" id="cameraBtn">
@@ -125,12 +118,13 @@
                   <div class="photo-actions">
                     <button class="btn ghost small" type="button" id="rotatePhotoBtn" title="Повернуть фото на 90°">Повернуть</button>
                     <button class="btn ghost small" type="button" id="ocrAgainBtn">Распознать ещё раз</button>
-                    <button class="btn ghost small" type="button" id="toggleTextBtn" hidden>Показать текст</button>
                     <button class="btn text small" type="button" id="removePhotoBtn">Удалить фото</button>
                   </div>
                 </div>
               </div>
             </div>
+
+            <button class="text-toggle" type="button" id="toggleTextBtn" hidden>Ввести текстом</button>
 
             <div class="text-field" id="textField">
               <div class="field-head">
@@ -157,13 +151,6 @@
                 <label class="seg-option">
                   <input type="radio" name="solveMode" value="engine">
                   <span>Формулы</span>
-                </label>
-              </div>
-              <div class="quick-row">
-                <span class="quick-label">С объяснениями</span>
-                <label class="switch-control">
-                  <input type="checkbox" id="explanationsToggle" aria-label="Подробные объяснения">
-                  <span class="switch" aria-hidden="true"></span>
                 </label>
               </div>
               <p class="mode-hint" id="modeHint">Простые задачи — по формулам, сложные — нейросетью.</p>
@@ -211,52 +198,41 @@
       <!-- МОДЕЛЬ -->
       <section class="view" id="view-model" data-view-panel="model" aria-labelledby="model-title" hidden>
         <div class="page-head compact-head">
-          <div>
-            <h1 id="model-title">Модель</h1>
-            <p>Скачивается один раз — потом работает без интернета.</p>
-          </div>
+          <div><h1 id="model-title">Модели</h1></div>
         </div>
-
-        <div class="model-layout">
-          <section class="card model-current" aria-labelledby="modelStatusTitle">
-            <span class="kicker">Локальная модель</span>
-            <h2 id="modelStatusTitle">Проверяю…</h2>
-            <p id="modelStatusText">Смотрю, что уже сохранено на устройстве.</p>
-            <div class="progress model-progress" id="modelProgress" hidden aria-hidden="true">
-              <div class="progress-bar" id="modelProgressBar"></div>
-            </div>
-            <p class="progress-label" id="modelProgressLabel" hidden></p>
-            <div class="model-actions" id="modelActions"></div>
-          </section>
-
-          <div class="model-side">
-            <section class="card" aria-labelledby="model-choose-title">
-              <h2 id="model-choose-title">Выберите модель</h2>
-              <div class="model-options" id="modelOptions" role="radiogroup" aria-label="Доступные модели"></div>
-              <details class="more">
-                <summary>Свой файл модели</summary>
-                <p>Если файл модели уже есть на телефоне.</p>
-                <input type="file" id="modelFileInput" accept=".gguf" hidden>
-                <button class="btn ghost small" type="button" id="modelFileBtn">Выбрать файл</button>
-              </details>
-            </section>
-          </div>
+        <div class="model-page">
+          <div class="model-options model-cards" id="modelOptions" role="radiogroup" aria-label="Модели"></div>
+          <p class="model-error" id="modelError" hidden></p>
         </div>
       </section>
 
       <!-- НАСТРОЙКИ -->
       <section class="view" id="view-settings" data-view-panel="settings" aria-labelledby="settings-title" hidden>
         <div class="page-head compact-head">
-          <div>
-            <h1 id="settings-title">Настройки</h1>
-          </div>
+          <div><h1 id="settings-title">Настройки</h1></div>
         </div>
         <div class="settings-wrap">
           <section class="card settings-card">
             <div class="setting-row">
               <div class="setting-copy">
+                <strong>Ответ</strong>
+                <span>Кратко или с объяснениями.</span>
+              </div>
+              <div class="segmented detail-segmented" role="radiogroup" aria-label="Подробность ответа">
+                <label class="seg-option">
+                  <input type="radio" name="detailMode" value="brief" checked>
+                  <span>Кратко</span>
+                </label>
+                <label class="seg-option">
+                  <input type="radio" name="detailMode" value="full">
+                  <span>С объяснениями</span>
+                </label>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
                 <strong>Показывать текст задачи</strong>
-                <span>Показывать распознанный текст под фото. Если выключено, текст можно открыть кнопкой «Показать текст».</span>
+                <span>Показывать распознанный текст под фото.</span>
               </div>
               <label class="switch-control">
                 <input type="checkbox" id="setShowText" aria-label="Показывать текст задачи">
@@ -265,18 +241,8 @@
             </div>
             <div class="setting-row">
               <div class="setting-copy">
-                <strong>Подробные объяснения</strong>
-                <span>Выключено — только формулы и ответ. Включено — с пояснениями шагов.</span>
-              </div>
-              <label class="switch-control">
-                <input type="checkbox" id="setExplanations" aria-label="Подробные объяснения">
-                <span class="switch" aria-hidden="true"></span>
-              </label>
-            </div>
-            <div class="setting-row">
-              <div class="setting-copy">
                 <strong>Решать сразу после фото</strong>
-                <span>После распознавания текста сразу показывать решение.</span>
+                <span>Сразу показывать решение после распознавания.</span>
               </div>
               <label class="switch-control">
                 <input type="checkbox" id="setAutoSolve" aria-label="Решать сразу после фото">

@@ -1,5 +1,5 @@
-/* ФизЛокал — Service Worker: офлайн-оболочка, OCR и движок локальной нейросети */
-const CACHE_NAME = 'fizlokal-shell-v1.1.0';
+﻿/* ФизЛокал — Service Worker: офлайн-оболочка, OCR и движок локальной нейросети */
+const CACHE_NAME = 'fizlokal-shell-v1.2.0';
 const PRECACHE = [
   './',
   './index.html',
