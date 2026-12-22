@@ -12,7 +12,7 @@
       url: 'https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf',
       tag: 'Рекомендуется',
       tagClass: '',
-      description: 'Заметно лучше рассуждает и объясняет шаги. Нужно 6+ ГБ ОЗУ и около 1,1 ГБ свободного места.',
+      description: 'Точнее. Для телефонов с 6+ ГБ ОЗУ.',
       license: 'Apache-2.0'
     },
     {
@@ -24,7 +24,7 @@
       url: 'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf',
       tag: 'Компактная',
       tagClass: 'alt',
-      description: 'Для телефонов с 3–4 ГБ ОЗУ: скачивается быстрее, но в физике ошибается чаще.',
+      description: 'Быстрее и легче. Для 3–4 ГБ ОЗУ.',
       license: 'Apache-2.0'
     }
   ];
@@ -48,6 +48,17 @@
     '## Ответ',
     'Итог с единицами измерения.',
     'Проверь размерности и арифметику. Не придумывай данные, которых нет в условии. Если текст не является задачей по физике или нечитаем, скажи об этом.'
+  ].join('\n');
+
+  var BRIEF_SYSTEM_PROMPT = [
+    'Ты — репетитор по физике. Отвечай по-русски максимально кратко.',
+    'Без раздела «Дано», без пояснений и лишних слов.',
+    'Оформляй ответ в Markdown строго так:',
+    '## Решение',
+    'Только 1–3 строки с формулами и подстановкой, каждую формулу в обратных кавычках, например: `F = m · a`. Без слов вокруг формул. Не используй LaTeX и символы $.',
+    '## Ответ',
+    'Итог с единицами измерения.',
+    'Если данных не хватает, коротко скажи об этом в разделе «Ответ».'
   ].join('\n');
 
   var state = {
@@ -491,7 +502,7 @@
     if (options.reference) {
       userContent += '\n\nДля самопроверки: предварительный точный расчёт по формулам дал ответ «' + options.reference + '». Сверься с ним, но если видишь ошибку — покажи правильное решение.';
     }
-    userContent += '\n\nРеши задачу по шагам и оформи ответ по структуре.';
+    userContent += options.brief ? '\n\nРеши кратко: только формулы и ответ.' : '\n\nРеши задачу по шагам и оформи ответ по структуре.';
 
     controller = new AbortController();
     state.runtime = 'generating';
@@ -503,7 +514,7 @@
     try {
       await instance.createChatCompletion({
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: options.brief ? BRIEF_SYSTEM_PROMPT : SYSTEM_PROMPT },
           { role: 'user', content: userContent }
         ],
         max_tokens: options.maxTokens || 700,

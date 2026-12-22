@@ -3,6 +3,8 @@
   'use strict';
 
   var HISTORY_KEY = 'fizlokal_history_v1';
+  var SETTINGS_KEY = 'fizlokal_settings_v1';
+  var DEFAULT_SETTINGS = { showProblemText: false, explanations: false, autoSolve: false };
   var MAX_HISTORY = 25;
   var EXAMPLES = [
     'Автомобиль трогается с места и движется равноускоренно с ускорением 2 м/с². Какой путь он пройдёт за 5 с?',
@@ -23,9 +25,8 @@
     '    <text x="52" y="146" font-family="Georgia,serif" font-size="12" fill="#4f5c70">s = v₀t + at²/2</text>',
     '    <text x="226" y="32" font-family="Consolas,monospace" font-size="10" fill="#59677d">путь тела</text>',
     '  </svg>',
-    '  <h2>Здесь появится решение</h2>',
-    '  <p>Сфотографируйте условие или впишите его текстом. В режиме «Авто» простые задачи решаются по формулам за миг, а сложные — локальной нейросетью.</p>',
-    '  <div class="topic-chips"><span class="chip">Механика</span><span class="chip">Электричество</span><span class="chip">Термодинамика</span><span class="chip">Оптика</span><span class="chip">Колебания</span></div>',
+    '  <h2>Ответ появится здесь</h2>',
+    '  <p>Сфотографируйте условие или введите его текстом.</p>',
     '</div>'
   ].join('\n');
 
@@ -45,7 +46,9 @@
     solveSeq: 0,
     timerId: null,
     lastActionsKey: '',
-    lastOptionsKey: ''
+    lastOptionsKey: '',
+    settings: Object.assign({}, DEFAULT_SETTINGS),
+    textFieldManualOpen: false
   };
 
   var els = {};
@@ -88,6 +91,69 @@
   }
   function prefersReducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  /* ── Настройки ─────────────────────────────────────────────── */
+  function loadSettings() {
+    var out = Object.assign({}, DEFAULT_SETTINGS);
+    try {
+      var raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) {
+        var obj = JSON.parse(raw);
+        if (obj && typeof obj === 'object') {
+          out.showProblemText = !!obj.showProblemText;
+          out.explanations = !!obj.explanations;
+          out.autoSolve = !!obj.autoSolve;
+        }
+      }
+    } catch (err) { /* настройки по умолчанию */ }
+    return out;
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); } catch (err) { /* приватный режим */ }
+  }
+
+  function applyTextVisibility() {
+    if (!els.textField) return;
+    var hasPhoto = !!state.photo;
+    var show = !!(state.settings.showProblemText || !hasPhoto || state.textFieldManualOpen);
+    els.textField.hidden = !show;
+    if (els.toggleTextBtn) {
+      var canToggle = hasPhoto && !state.settings.showProblemText;
+      els.toggleTextBtn.hidden = !canToggle;
+      els.toggleTextBtn.textContent = show ? 'Скрыть текст' : 'Показать текст';
+    }
+  }
+
+  function toggleTextField() {
+    if (!state.photo || state.settings.showProblemText) return;
+    state.textFieldManualOpen = !state.textFieldManualOpen;
+    applyTextVisibility();
+    if (state.textFieldManualOpen) {
+      try { els.problemText.focus(); } catch (err) { /* необязательно */ }
+    }
+  }
+
+  function syncSettingsUI() {
+    if (els.explanationsToggle) els.explanationsToggle.checked = !!state.settings.explanations;
+    if (els.setShowText) els.setShowText.checked = !!state.settings.showProblemText;
+    if (els.setExplanations) els.setExplanations.checked = !!state.settings.explanations;
+    if (els.setAutoSolve) els.setAutoSolve.checked = !!state.settings.autoSolve;
+    applyTextVisibility();
+    updateModeHint();
+  }
+
+  function updateSetting(key, value) {
+    if (!(key in DEFAULT_SETTINGS)) return;
+    state.settings[key] = !!value;
+    if (key === 'showProblemText') state.textFieldManualOpen = false;
+    saveSettings();
+    syncSettingsUI();
+    if (key === 'explanations' && state.currentResult && state.currentResult.kind === 'engine' &&
+        state.currentResult.engineResult && state.currentResult.engineResult.ok && !state.busy) {
+      presentEngineResult(state.currentResult.engineResult, { problemText: state.currentResult.problemText || '', save: false });
+    }
   }
 
   /* ── Очистка ответа модели и Markdown ─────────────────────── */
@@ -347,7 +413,7 @@
   }
 
   function switchView(name) {
-    if (['solve', 'history', 'model'].indexOf(name) === -1) name = 'solve';
+    if (['solve', 'history', 'model', 'settings'].indexOf(name) === -1) name = 'solve';
     state.view = name;
     els.views.forEach(function (panel) {
       var active = panel.getAttribute('data-view-panel') === name;
@@ -364,6 +430,7 @@
     });
     if (name === 'history') renderHistory();
     if (name === 'model') renderModelPage();
+    if (name === 'settings') syncSettingsUI();
     if (name === 'solve' && state.currentResult && state.currentResult.kind === 'need-model' && !state.busy) {
       presentModelNeeded(state.currentResult.problemText, state.currentResult.engineResult, { fromRefresh: true });
     }
@@ -380,12 +447,17 @@
     els.textCount.textContent = len + ' ' + plural(len, 'символ', 'символа', 'символов');
   }
 
+  function updateModeHint() {
+    if (!els.modeHint) return;
+    var hint = 'Простые задачи — по формулам, сложные — нейросетью.';
+    if (state.mode === 'ai') hint = 'Всегда решает локальная нейросеть.';
+    if (state.mode === 'engine') hint = 'Только формулы, без нейросети.';
+    els.modeHint.textContent = hint;
+  }
+
   function setMode(mode) {
     state.mode = mode;
-    var hint = 'Сначала точные формулы. Если задача сложнее — подключится локальная нейросеть.';
-    if (mode === 'ai') hint = 'Всегда решает локальная нейросеть. Если она не подключена, приложение предложит скачать модель.';
-    if (mode === 'engine') hint = 'Только точные формулы, без нейросети. Подходят типовые школьные задачи.';
-    els.modeHint.textContent = hint;
+    updateModeHint();
   }
 
   function applyExample() {
@@ -393,8 +465,10 @@
     els.problemText.value = EXAMPLES[state.exampleIndex % EXAMPLES.length];
     state.exampleIndex++;
     updateTextCount();
+    state.textFieldManualOpen = true;
+    applyTextVisibility();
     resetResult();
-    toast('Пример вставлен — нажмите «Решить задачу»');
+    toast('Пример вставлен');
   }
 
   /* ── Фото и OCR ────────────────────────────────────────────── */
@@ -422,10 +496,11 @@
 
   async function handlePhotoFile(file) {
     if (!file) return;
-    if (state.busy) { toast('Дождитесь окончания решения или остановите его.'); return; }
-    if (!/^image\//.test(file.type || '')) { toast('Прикрепите изображение: JPEG, PNG или WEBP.'); return; }
+    if (state.busy) { toast('Дождитесь окончания решения.'); return; }
+    if (!/^image\//.test(file.type || '')) { toast('Прикрепите изображение.'); return; }
     clearOcrMessages();
     state.ocrBusy = true;
+    state.textFieldManualOpen = false;
     setPhotoButtonsDisabled(true);
     els.dropzone.hidden = true;
     els.photoPreview.hidden = false;
@@ -435,7 +510,9 @@
       var prepared = await window.PhysicsOCR.preprocessFile(file);
       state.photo = { canvas: prepared.canvas, preview: prepared.preview, width: prepared.width, height: prepared.height, name: prepared.name };
       els.photoImg.src = prepared.preview;
-      els.photoImg.alt = 'Фото условия: ' + prepared.name;
+      els.photoImg.alt = 'Фото условия';
+      state.textFieldManualOpen = false;
+      applyTextVisibility();
       resetResult();
       await runOcr();
     } catch (err) {
@@ -445,6 +522,7 @@
       if (!state.photo) {
         els.photoPreview.hidden = true;
         els.dropzone.hidden = false;
+        applyTextVisibility();
       }
       showOcrError((err && err.message) || 'Не удалось подготовить фото. Попробуйте другой снимок.');
       toast('Не удалось обработать фото');
@@ -469,19 +547,29 @@
       setPhotoButtonsDisabled(false);
       state.ocrBusy = false;
       if (text.length < 3) {
-        showOcrError('Текст на фото не распознан. Сфотографируйте условие ровнее и ближе или впишите его вручную.');
+        showOcrError('Текст на фото не распознан. Сфотографируйте ровнее или впишите условие вручную.');
+        applyTextVisibility();
         return;
       }
       els.problemText.value = text;
       updateTextCount();
+      state.textFieldManualOpen = false;
       resetResult();
+      applyTextVisibility();
       els.ocrDone.hidden = false;
-      toast('Текст с фото распознан. Проверьте его перед решением.');
+      if (state.settings.autoSolve) {
+        toast('Текст распознан — решаю…', 1500);
+        setTimeout(function () {
+          if (!state.busy && !state.ocrBusy && els.problemText.value.trim()) solveNow();
+        }, 200);
+      } else {
+        toast('Текст распознан');
+      }
     } catch (err) {
       state.ocrBusy = false;
       els.ocrStatus.hidden = true;
       setPhotoButtonsDisabled(false);
-      showOcrError('Не удалось распознать текст: ' + ((err && err.message) || 'неизвестная ошибка') + '. Можно вписать условие вручную или повторить попытку.');
+      showOcrError('Не удалось распознать текст. Впишите условие вручную или повторите попытку.');
     }
   }
 
@@ -504,12 +592,14 @@
   function removePhoto() {
     if (state.ocrBusy || state.busy) { toast('Дождитесь окончания текущего действия.'); return; }
     state.photo = null;
+    state.textFieldManualOpen = false;
     els.photoImg.removeAttribute('src');
     els.photoPreview.hidden = true;
     els.dropzone.hidden = false;
     els.ocrStatus.hidden = true;
     clearOcrMessages();
-    toast('Фото удалено, текст условия остался');
+    applyTextVisibility();
+    toast('Фото удалено');
   }
 
   /* ── Состояние результата и кнопка решения ─────────────────── */
@@ -665,6 +755,7 @@
     if (!engine || !engine.ok) { presentEngineFailure(opts.problemText || '', engine); return; }
     var problemText = opts.problemText || els.problemText.value.trim();
     var fromHistory = !!opts.fromHistory;
+    var detailed = !!(state.settings && state.settings.explanations);
     var answerText = engineAnswerText(engine) || '—';
     var given = Array.isArray(engine.given) ? engine.given : [];
     var find = Array.isArray(engine.find) ? engine.find : [];
@@ -699,31 +790,50 @@
     }
     if (!stepsHtml) stepsHtml = '<p class="data-empty">Формула и подстановка не указаны.</p>';
 
+    var formulaList = [];
+    steps.forEach(function (s) { var f = engineStepFormula(s); if (f) formulaList.push(f); });
+    if (!formulaList.length) {
+      formulas.forEach(function (f) { var t = engineFormulaText(f); if (t) formulaList.push(t); });
+    }
+
     var notesHtml = notes.length ? '<ul class="result-notes">' + notes.map(function (n) { return '<li>' + escapeHtml(n) + '</li>'; }).join('') + '</ul>' : '';
     var meta = fromHistory
       ? (opts.historyDate ? formatDate(opts.historyDate) : 'из истории')
       : (opts.elapsedMs ? 'по формулам · ' + formatDuration(opts.elapsedMs) : 'по формулам');
 
     setResultMeta(meta);
-    els.resultBody.innerHTML = [
+    var blocks = [
       '<div class="result-head">',
       '  <div><span class="result-topic">' + escapeHtml(engine.topic || 'Физика') + '</span><h2>' + escapeHtml(engine.title || 'Решение задачи') + '</h2></div>',
       '  <span class="badge engine"><span class="badge-dot"></span>По формулам</span>',
-      '</div>',
-      '<div class="given-box">',
-      '  <div class="given-col"><h3>Дано</h3><ul class="data-list">' + givenHtml + '</ul></div>',
-      '  <div class="given-col"><h3>Найти</h3><ul class="data-list">' + findHtml + '</ul></div>',
-      '</div>',
-      '<div class="solution-section"><h3>Решение</h3><div class="steps">' + stepsHtml + '</div></div>',
-      '<div class="answer-block"><span class="answer-kicker">Ответ</span><p class="answer-value">' + escapeHtml(answerText) + '</p></div>',
-      notesHtml,
-      '<div class="result-actions">',
-      '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>',
-      '  <button class="btn primary small" type="button" data-result-action="explain-ai">Объяснить нейросетью</button>',
       '</div>'
-    ].join('\n');
+    ];
+    if (detailed) {
+      blocks.push('<div class="given-box">');
+      blocks.push('  <div class="given-col"><h3>Дано</h3><ul class="data-list">' + givenHtml + '</ul></div>');
+      blocks.push('  <div class="given-col"><h3>Найти</h3><ul class="data-list">' + findHtml + '</ul></div>');
+      blocks.push('</div>');
+      blocks.push('<div class="solution-section"><h3>Решение</h3><div class="steps">' + stepsHtml + '</div></div>');
+    } else {
+      var shortHtml = formulaList.length
+        ? formulaList.map(function (f) { return '<div class="formula-band">' + escapeHtml(f) + '</div>'; }).join('\n')
+        : '<p class="step-text">' + escapeHtml(answerText) + '</p>';
+      blocks.push('<div class="solution-section"><h3>Формулы и расчёт</h3><div class="steps steps-short">' + shortHtml + '</div></div>');
+    }
+    blocks.push('<div class="answer-block"><span class="answer-kicker">Ответ</span><p class="answer-value">' + escapeHtml(answerText) + '</p></div>');
+    if (detailed && notesHtml) blocks.push(notesHtml);
+    blocks.push('<div class="result-actions">');
+    blocks.push('  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>');
+    if (detailed) {
+      blocks.push('  <button class="btn primary small" type="button" data-result-action="explain-ai">Объяснить нейросетью</button>');
+      blocks.push('  <button class="btn ghost small" type="button" data-result-action="toggle-detail">Кратко</button>');
+    } else {
+      blocks.push('  <button class="btn ghost small" type="button" data-result-action="toggle-detail">С объяснениями</button>');
+    }
+    blocks.push('</div>');
+    els.resultBody.innerHTML = blocks.join('\n');
 
-    var copyText = plainEngineSolution(engine);
+    var copyText = detailed ? plainEngineSolution(engine) : (formulaList.join('\n') + '\n\nОтвет: ' + answerText).trim();
     state.currentResult = { kind: 'engine', problemText: problemText, engineResult: engine, copyText: copyText, answerText: answerText };
 
     if (!fromHistory && opts.save !== false) {
@@ -745,6 +855,7 @@
   function presentLLMResult(finalText, opts) {
     opts = opts || {};
     var fromHistory = !!opts.fromHistory;
+    var brief = opts.brief !== undefined ? !!opts.brief : !(state.settings && state.settings.explanations);
     var problemText = opts.problemText || els.problemText.value.trim();
     var engineResult = opts.engineResult && opts.engineResult.ok ? opts.engineResult : null;
     var modelName = opts.modelName || getAI().loadedName || aiModelName() || 'Qwen3';
@@ -754,17 +865,18 @@
       : 'нейросеть · ' + formatDuration(opts.elapsedMs || 0);
 
     setResultMeta(meta);
+    var title = aborted ? 'Частичное решение' : (brief ? 'Кратко' : 'Подробное решение');
     els.resultBody.innerHTML = [
       '<div class="result-head">',
-      '  <div><span class="result-topic">' + (aborted ? 'Ответ нейросети · остановлено' : 'Ответ нейросети') + '</span><h2>' + (aborted ? 'Частичное решение' : 'Подробное решение') + '</h2></div>',
+      '  <div><span class="result-topic">' + (aborted ? 'Ответ нейросети · остановлено' : 'Ответ нейросети') + '</span><h2>' + title + '</h2></div>',
       '  <span class="badge ai"><span class="badge-dot"></span>Нейросеть · локально</span>',
       '</div>',
       '<div class="llm-result">' + renderMarkdown(finalText) + '</div>',
       '<div class="llm-disclaimer">',
       '  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8 21 19.5H3L12 3.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v4.2M12 16.4v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
       '  <span>' + (aborted
-        ? 'Генерация остановлена — ответ может быть неполным. Проверьте вычисления.'
-        : 'Локальная модель ' + escapeHtml(modelName) + ' может ошибаться — проверьте формулы, размерности и арифметику.') + '</span>',
+        ? 'Генерация остановлена — ответ может быть неполным.'
+        : (brief ? 'Проверьте вычисления.' : 'Локальная модель ' + escapeHtml(modelName) + ' может ошибаться — проверьте формулы и арифметику.')) + '</span>',
       '</div>',
       '<div class="result-actions">',
       '  <button class="btn ghost small" type="button" data-result-action="copy">Копировать</button>',
@@ -776,7 +888,7 @@
     var answerSummary = extractLLMAnswer(finalText) || 'См. решение';
     state.currentResult = {
       kind: 'ai', problemText: problemText, engineResult: engineResult, copyText: finalText,
-      answerText: answerSummary, modelName: modelName, aborted: aborted
+      answerText: answerSummary, modelName: modelName, aborted: aborted, brief: brief
     };
 
     if (!fromHistory && opts.save !== false) {
@@ -786,7 +898,7 @@
         topic: engineResult ? (engineResult.topic || 'Физика') : 'Физика',
         problemText: problemText, answerText: answerSummary,
         resultText: finalText, engineResult: engineResult ? safeClone(engineResult) : null,
-        modelName: modelName, aborted: aborted
+        modelName: modelName, aborted: aborted, brief: brief
       };
       addHistory(entry);
     }
@@ -804,37 +916,37 @@
     var title, body, buttons = [];
 
     if (engine) {
-      title = 'Нейросеть пока не подключена';
+      title = 'Нужна модель';
       if (runtime === 'loading') {
-        body = 'Модель ещё загружается. Дождитесь окончания на вкладке «Модель» — затем нажмите «Объяснить нейросетью» ещё раз.';
+        body = 'Модель ещё загружается. Попробуйте через минуту.';
         buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       } else if (cachedSelected && runtime === 'idle') {
-        body = 'Точный ответ по формулам уже готов. Модель ' + selectedName + ' сохранена на устройстве — подключите её, чтобы получить подробное объяснение шагов.';
+        body = 'Модель ' + selectedName + ' уже на устройстве. Подключите её, чтобы получить объяснение.';
         buttons.push('<button class="btn primary" type="button" data-result-action="explain-ai">Подключить и объяснить</button>');
       } else if (runtime === 'ready') {
-        body = 'Модель подключена — можно получить подробное объяснение по шагам.';
+        body = 'Модель подключена.';
         buttons.push('<button class="btn primary" type="button" data-result-action="explain-ai">Объяснить нейросетью</button>');
       } else {
-        body = 'Точный ответ по формулам уже готов. Чтобы получить подробное объяснение от локальной нейросети, один раз скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' на вкладке «Модель».';
+        body = 'Скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' один раз — потом она работает без интернета.';
         buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       }
       buttons.push('<button class="btn ghost" type="button" data-result-action="show-engine">Оставить по формулам</button>');
     } else {
-      title = 'Для этой задачи нужна нейросеть';
+      title = 'Нужна нейросеть';
       if (opts.error) body = opts.error;
       else if (runtime === 'loading') {
-        body = 'Модель ещё загружается. Дождитесь окончания на вкладке «Модель» — затем нажмите «Решить задачу» ещё раз.';
+        body = 'Модель ещё загружается. Попробуйте через минуту.';
         buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       } else if (runtime === 'error' && ai.error) {
         body = 'Модель не подключена: ' + ai.error;
         buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Открыть «Модель»</button>');
         if (cachedSelected) buttons.push('<button class="btn ghost" type="button" data-result-action="load-and-solve">Попробовать снова</button>');
       } else if (cachedSelected && runtime === 'idle') {
-        body = 'Формулы не распознали тип задачи, а модель ' + selectedName + ' уже сохранена на устройстве. Подключите её и запустите решение — это не потребует интернета.';
+        body = 'Модель ' + selectedName + ' уже на устройстве. Подключите её и повторите.';
         buttons.push('<button class="btn primary" type="button" data-result-action="load-and-solve">Подключить и решить</button>');
         buttons.push('<button class="btn ghost" type="button" data-result-action="open-model">Открыть «Модель»</button>');
       } else {
-        body = 'Формулы не распознали тип задачи. Один раз скачайте локальную нейросеть ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' на вкладке «Модель» — после этого она будет работать без интернета.';
+        body = 'Скачайте модель ' + selectedName + (selectedSize ? ' (' + selectedSize + ')' : '') + ' один раз — потом она работает без интернета.';
         buttons.push('<button class="btn primary" type="button" data-result-action="open-model">Перейти к модели</button>');
       }
     }
@@ -913,36 +1025,35 @@
   /* ── Локальная модель: экран «Модель» ──────────────────────── */
   function getModelActionsHTML(ai) {
     if (!ai.supported) {
-      return '<button class="btn ghost" type="button" data-model-action="go-solve">Перейти к решению по формулам</button>';
+      return '<button class="btn ghost" type="button" data-model-action="go-solve">К формулам</button>';
     }
     if (ai.runtime === 'loading') {
-      return '<span class="chip">Дождитесь окончания загрузки</span>';
+      return '<span class="chip">Загрузка…</span>';
     }
     if (ai.runtime === 'generating') {
       return '<button class="btn primary" type="button" data-model-action="go-solve">К решению</button>';
     }
     if (ai.runtime === 'ready') {
       return '<button class="btn primary" type="button" data-model-action="go-solve">Решить задачу</button>' +
-        '<button class="btn ghost" type="button" data-model-action="unload">Выгрузить из памяти</button>';
+        '<button class="btn ghost" type="button" data-model-action="unload">Выгрузить</button>';
     }
     var sel = ai.selectedModel || {};
     var cachedSelected = !!(ai.cached && ai.selectedId && ai.cached[ai.selectedId]);
     if (ai.runtime === 'error') {
-      var errHtml = '<button class="btn primary" type="button" data-model-action="load">Попробовать снова</button>';
+      var errHtml = '<button class="btn primary" type="button" data-model-action="load">Повторить</button>';
       if (ai.selectedId !== 'qwen3-0.6b') {
-        errHtml += '<button class="btn ghost" type="button" data-model-action="load-compact">Скачать компактную 0.6B</button>';
+        errHtml += '<button class="btn ghost" type="button" data-model-action="load-compact">0.6B · 0,4 ГБ</button>';
       }
-      errHtml += '<button class="btn text" type="button" data-model-action="go-solve">Решить по формулам</button>';
       return errHtml;
     }
     if (cachedSelected) {
-      return '<button class="btn primary" type="button" data-model-action="load">Подключить модель</button>' +
+      return '<button class="btn primary" type="button" data-model-action="load">Подключить</button>' +
         '<button class="btn ghost" type="button" data-model-action="go-solve">Решить задачу</button>';
     }
-    var html = '<button class="btn primary" type="button" data-model-action="load">Скачать и подключить' +
+    var html = '<button class="btn primary" type="button" data-model-action="load">Скачать' +
       (sel.sizeLabel ? ' · ' + escapeHtml(sel.sizeLabel) : '') + '</button>';
     if (ai.selectedId !== 'qwen3-0.6b') {
-      html += '<button class="btn ghost" type="button" data-model-action="load-compact">Компактная 0.6B · 0,4 ГБ</button>';
+      html += '<button class="btn ghost" type="button" data-model-action="load-compact">0.6B · 0,4 ГБ</button>';
     }
     return html;
   }
@@ -980,47 +1091,46 @@
     var label = '';
 
     if (!ai.supported) {
-      title = 'Локальная нейросеть недоступна';
-      text = ai.error || 'Этот браузер не поддерживает WebAssembly-режим, необходимый для локальной нейросети. Режим «По формулам» продолжает работать.';
+      title = 'Нейросеть недоступна';
+      text = 'Используйте режим «Формулы».';
     } else if (ai.runtime === 'loading') {
       if (ai.stage === 'download') {
         title = 'Скачиваю модель…';
-        text = 'Держите приложение открытым. Если соединение прервётся, загрузка продолжится с сохранённого места.';
+        text = 'Не закрывайте приложение.';
         if (ai.progress && ai.progress.total) {
           progressVisible = true;
           ratio = ai.progress.ratio;
           var pct = Math.round(ratio * 100);
           label = formatBytes(ai.progress.loaded) + ' из ' + formatBytes(ai.progress.total) + ' · ' + pct + '%';
         } else {
-          label = 'Соединяюсь с сервером модели…';
+          label = 'Подключение…';
         }
       } else if (ai.stage === 'load-cache' || ai.stage === 'load-memory') {
-        title = 'Загружаю модель в память…';
-        text = 'Файл уже на устройстве. Подготавливаю нейросеть к работе — это может занять до минуты.';
-        label = 'Идёт подготовка модели…';
+        title = 'Загружаю модель…';
+        text = 'Это может занять до минуты.';
+        label = 'Подготовка…';
       } else {
-        title = 'Подготавливаю модель…';
-        text = 'Читаю файл модели с устройства. Это может занять до минуты.';
-        label = 'Идёт подготовка модели…';
+        title = 'Загружаю модель…';
+        text = 'Это может занять до минуты.';
+        label = 'Подготовка…';
       }
     } else if (ai.runtime === 'ready') {
       title = 'Модель подключена';
-      text = (ai.loadedName || sel.name) + ' работает прямо в браузере. Задачи и фото никуда не отправляются. ' +
-        (ai.source === 'file'
-          ? 'Файл открыт напрямую: после перезагрузки страницы выберите его снова.'
-          : 'Модель сохранена в памяти браузера и переживёт перезапуск.');
+      text = (ai.loadedName || sel.name) + (ai.source === 'file'
+        ? ' · файл из памяти, после перезагрузки выберите его снова.'
+        : ' · работает без интернета.');
     } else if (ai.runtime === 'generating') {
-      title = 'Модель решает задачу';
-      text = (ai.loadedName || sel.name) + ' генерирует ответ. Прогресс виден на вкладке «Решить».';
+      title = 'Решаю задачу…';
+      text = 'Прогресс — на вкладке «Решить».';
     } else if (ai.runtime === 'error') {
-      title = 'Не удалось подключить модель';
-      text = ai.error || 'Попробуйте ещё раз или выберите компактную модель.';
+      title = 'Не удалось подключить';
+      text = ai.error || 'Попробуйте ещё раз.';
     } else if (cachedSelected) {
-      title = 'Модель скачана и готова к подключению';
-      text = sel.name + ' (' + sel.sizeLabel + ') уже сохранена в памяти браузера. Нажмите «Подключить модель», чтобы загрузить её сейчас, или просто решите задачу — в режиме «Авто» она подключится при необходимости.';
+      title = 'Модель скачана';
+      text = sel.name + ' · ' + sel.sizeLabel + '. Можно подключать — интернет не нужен.';
     } else {
-      title = 'Модель ещё не скачана';
-      text = sel.name + ' (' + sel.sizeLabel + ') нужно один раз скачать из интернета. После этого она останется в памяти браузера и будет работать без сети.';
+      title = sel.name + ' не скачана';
+      text = 'Размер: ' + sel.sizeLabel + '. Скачается один раз.';
     }
 
     els.modelStatusTitle.textContent = title;
@@ -1030,9 +1140,6 @@
     else els.modelProgressBar.style.width = '0%';
     els.modelProgressLabel.hidden = !label;
     els.modelProgressLabel.textContent = label;
-    els.modelBackend.textContent = ai.runtime === 'ready' && ai.source === 'download'
-      ? 'CPU · WASM · OPFS'
-      : (ai.runtime === 'ready' && ai.source === 'file' ? 'CPU · WASM · файл' : 'CPU · WebAssembly');
 
     var actionsKey = [ai.supported, ai.runtime, ai.selectedId, cachedSelected, ai.source, ai.loadedId, ai.error || '', ai.stage === 'download' ? '' : ai.stage].join('|');
     if (actionsKey !== state.lastActionsKey) {
@@ -1068,27 +1175,25 @@
     var text;
     if (!ai.supported) {
       dot.classList.add('is-error');
-      text = 'Локальная нейросеть недоступна в этом браузере';
+      text = 'Нейросеть недоступна';
     } else if (ai.runtime === 'ready' || ai.runtime === 'generating') {
       dot.classList.add('is-ready');
-      text = (ai.loadedName || aiModelName(ai)) + ' · работает на устройстве';
+      text = (ai.loadedName || aiModelName(ai)) + ' · готова';
     } else if (ai.runtime === 'loading') {
       dot.classList.add('is-loading');
       if (ai.stage === 'download') {
-        var pct = ai.progress && ai.progress.total ? Math.round(ai.progress.ratio * 100) + '%' : '';
-        text = 'Скачиваю модель… ' + pct;
-      } else if (ai.stage === 'load-cache' || ai.stage === 'load-memory') {
-        text = 'Загружаю модель из памяти…';
+        var pct = ai.progress && ai.progress.total ? ' ' + Math.round(ai.progress.ratio * 100) + '%' : '';
+        text = 'Загружаю модель…' + pct;
       } else {
-        text = 'Подготавливаю модель…';
+        text = 'Загружаю модель…';
       }
     } else if (ai.runtime === 'error') {
       dot.classList.add('is-error');
-      text = 'Модель не подключена · откройте «Модель»';
+      text = 'Модель не подключена';
     } else if (ai.cached && ai.selectedId && ai.cached[ai.selectedId]) {
-      text = aiModelName(ai) + ' скачана · подключу при решении';
+      text = aiModelName(ai) + ' скачана';
     } else {
-      text = aiModelName(ai) + ' не скачана · нажмите «Настроить»';
+      text = 'Модель не подключена';
     }
     els.modelMiniText.textContent = text;
   }
@@ -1243,6 +1348,7 @@
       presentLLMResult(entry.resultText, {
         fromHistory: true, problemText: entry.problemText, savedAt: entry.createdAt,
         modelName: entry.modelName || 'Qwen3', aborted: !!entry.aborted,
+        brief: entry.brief !== undefined ? !!entry.brief : undefined,
         engineResult: entry.engineResult || null
       });
     } else {
@@ -1323,8 +1429,10 @@
     var raw = '';
     try {
       var reference = engineResult ? engineAnswerText(engineResult) : '';
+      var brief = !(state.settings && state.settings.explanations);
       var res = await LocalAI.generate(text, {
         reference: reference,
+        brief: brief,
         maxTokens: 700,
         onToken: function (piece) {
           if (seq !== state.solveSeq) return;
@@ -1348,6 +1456,7 @@
         aborted: !!(res && res.aborted),
         elapsedMs: elapsedMs,
         modelName: getAI().loadedName || aiModelName(),
+        brief: brief,
         save: !(res && res.aborted && finalText.length < 30)
       });
     } catch (err) {
@@ -1405,6 +1514,10 @@
       switchView('model');
       return;
     }
+    if (action === 'toggle-detail') {
+      updateSetting('explanations', !state.settings.explanations);
+      return;
+    }
     if (action === 'show-engine') {
       if (current.engineResult && current.engineResult.ok) {
         presentEngineResult(current.engineResult, {
@@ -1437,6 +1550,12 @@
         if (input.checked) setMode(input.value);
       });
     });
+
+    if (els.explanationsToggle) els.explanationsToggle.addEventListener('change', function () { updateSetting('explanations', els.explanationsToggle.checked); });
+    if (els.setShowText) els.setShowText.addEventListener('change', function () { updateSetting('showProblemText', els.setShowText.checked); });
+    if (els.setExplanations) els.setExplanations.addEventListener('change', function () { updateSetting('explanations', els.setExplanations.checked); });
+    if (els.setAutoSolve) els.setAutoSolve.addEventListener('change', function () { updateSetting('autoSolve', els.setAutoSolve.checked); });
+    if (els.toggleTextBtn) els.toggleTextBtn.addEventListener('click', toggleTextField);
 
     els.problemText.addEventListener('input', updateTextCount);
     els.problemText.addEventListener('keydown', function (event) {
@@ -1580,6 +1699,7 @@
     window.addEventListener('hashchange', function () {
       if (location.hash === '#model') switchView('model');
       else if (location.hash === '#history') switchView('history');
+      else if (location.hash === '#settings') switchView('settings');
     });
     window.addEventListener('online', function () {
       updateNetBadge();
@@ -1602,25 +1722,30 @@
       ocrDone: $('ocrDone'), ocrError: $('ocrError'), rotatePhotoBtn: $('rotatePhotoBtn'),
       ocrAgainBtn: $('ocrAgainBtn'), removePhotoBtn: $('removePhotoBtn'), photoArea: $('photoArea'),
       problemText: $('problemText'), textCount: $('textCount'), clearTextBtn: $('clearTextBtn'),
+      textField: $('textField'), toggleTextBtn: $('toggleTextBtn'),
+      explanationsToggle: $('explanationsToggle'), setShowText: $('setShowText'),
+      setExplanations: $('setExplanations'), setAutoSolve: $('setAutoSolve'),
       modeHint: $('modeHint'), solveBtn: $('solveBtn'), solveBtnLabel: $('solveBtnLabel'),
       modelMini: $('modelMini'), modelMiniDot: $('modelMiniDot'), modelMiniText: $('modelMiniText'),
       resultPanel: $('resultPanel'), resultMeta: $('resultMeta'), resultBody: $('resultBody'),
       historyList: $('historyList'), historyEmpty: $('historyEmpty'), clearHistoryBtn: $('clearHistoryBtn'), historyBadge: $('historyBadge'),
       modelStatusTitle: $('modelStatusTitle'), modelStatusText: $('modelStatusText'),
       modelProgress: $('modelProgress'), modelProgressBar: $('modelProgressBar'), modelProgressLabel: $('modelProgressLabel'),
-      modelActions: $('modelActions'), modelBackend: $('modelBackend'), modelOptions: $('modelOptions'),
+      modelActions: $('modelActions'), modelOptions: $('modelOptions'),
       modelFileInput: $('modelFileInput'), modelFileBtn: $('modelFileBtn'), modelBadge: $('modelBadge')
     };
 
     state.history = loadHistory();
+    state.settings = loadSettings();
     var checked = document.querySelector('input[name="solveMode"]:checked');
     setMode(checked ? checked.value : 'auto');
+    syncSettingsUI();
     updateTextCount();
     updateNetBadge();
     updateHistoryBadge();
     renderHistory();
     resetResult();
-    switchView(location.hash === '#model' ? 'model' : (location.hash === '#history' ? 'history' : 'solve'));
+    switchView(location.hash === '#model' ? 'model' : (location.hash === '#history' ? 'history' : (location.hash === '#settings' ? 'settings' : 'solve')));
     bindEvents();
     initAI();
 
