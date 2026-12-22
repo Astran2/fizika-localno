@@ -1846,6 +1846,8 @@
       solveNow();
     });
 
+    if (els.resetCacheBtn) els.resetCacheBtn.addEventListener('click', hardResetApp);
+
     els.resultBody.addEventListener('click', function (event) {
       var btn = event.target.closest('[data-result-action]');
       if (btn) handleResultAction(btn.getAttribute('data-result-action'));
@@ -1896,6 +1898,40 @@
     });
   }
 
+  async function hardResetApp() {
+    try {
+      if ('serviceWorker' in navigator) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(function (r) { return r.unregister(); }));
+      }
+    } catch (err) { /* игнорируем */ }
+    try {
+      if ('caches' in window) {
+        var keys = await caches.keys();
+        await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }
+    } catch (err) { /* игнорируем */ }
+    try { sessionStorage.removeItem('fizlokal_sw_reload'); } catch (err) { /* игнорируем */ }
+    var u = new URL(location.href);
+    u.searchParams.set('v', String(Date.now()));
+    u.hash = '';
+    location.replace(u.toString());
+  }
+
+  function showFatalError() {
+    if (document.getElementById('fatalBanner') || window.__fizlokalReady) return;
+    var banner = document.createElement('div');
+    banner.id = 'fatalBanner';
+    banner.className = 'fatal-banner';
+    banner.setAttribute('role', 'alert');
+    banner.innerHTML = '<strong>Не удалось запустить приложение</strong><span>Похоже, загрузилась старая версия из кэша. Нажмите «Обновить» — приложение загрузит свежие файлы.</span><button type="button" class="btn primary small" id="fatalReloadBtn">Обновить</button>';
+    document.body.appendChild(banner);
+    var btn = document.getElementById('fatalReloadBtn');
+    if (btn) btn.addEventListener('click', hardResetApp);
+  }
+
+  window.addEventListener('error', function () { if (!window.__fizlokalReady) showFatalError(); });
+
   function init() {
     els = {
       views: $$('.view'),
@@ -1913,7 +1949,8 @@
       modelMini: $('modelMini'), modelMiniDot: $('modelMiniDot'), modelMiniText: $('modelMiniText'),
       resultPanel: $('resultPanel'), resultMeta: $('resultMeta'), resultBody: $('resultBody'),
       historyList: $('historyList'), historyEmpty: $('historyEmpty'), clearHistoryBtn: $('clearHistoryBtn'), historyBadge: $('historyBadge'),
-      modelOptions: $('modelOptions'), modelError: $('modelError'), modelBadge: $('modelBadge')
+      modelOptions: $('modelOptions'), modelError: $('modelError'), modelBadge: $('modelBadge'),
+      resetCacheBtn: $('resetCacheBtn')
     };
 
     state.history = loadHistory();
@@ -1943,13 +1980,18 @@
         window.location.reload();
       });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(function (err) {
+        navigator.serviceWorker.register('./sw.js?v=1.7.0', { updateViaCache: 'none' }).then(function (reg) { if (reg && reg.update) reg.update().catch(function () {}); }).catch(function (err) {
           if (window.console) console.warn('Service Worker:', err);
         });
       });
     }
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  function safeInit() {
+    try { init(); window.__fizlokalReady = true; }
+    catch (err) { if (window.console) console.error('FizLokal init:', err); showFatalError(); }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', safeInit);
+  else safeInit();
 })();
